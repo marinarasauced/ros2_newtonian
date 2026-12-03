@@ -35,27 +35,27 @@ _POINTS = (Marker.POINTS, Marker.SPHERE_LIST, Marker.CUBE_LIST)
 
 class NewtonianVisualizerNode(Node):
     """
-    Kinematics-only Newton GL visualizer that subscribes to robot state and terrain markers in an open world.
+    Kinematics-only Newton GL visualizer that subscribes to robot state and marker topics in an open world.
     """
 
     def __init__(self) -> None:
         """
-        Loads the robot model, opens the GL viewer, and subscribes to state and marker topics.
+        Loads the robot model from the robot config, opens the GL viewer, and subscribes to state and marker topics.
         """
         super().__init__("newtonian_viz")
 
         self.declare_parameter("config", "")
         self.declare_parameter("device", "")
         self.declare_parameter("rate", 40.0)
-        self.declare_parameter("odom_topic", "")
-        self.declare_parameter("joint_states_topic", "")
-        self.declare_parameter("markers_topics", ["/unitree_go2/terrain/markers"])
         self.declare_parameter("line_width", 2.0)
         self.declare_parameter("timeout", 2.0)
+        self.declare_parameter("odom", "")
+        self.declare_parameter("joint_states", "")
+        self.declare_parameter("marker_topics", ["/unitree_go2/terrain/markers"])
 
         config_path = str(self.get_parameter("config").value)
         if not config_path:
-            raise ParameterError("config parameter must be set to a newtonian YAML path")
+            raise ParameterError("config parameter must be set to a robot YAML path")
         p = Parameters.from_yaml(path=config_path, node_name="newtonian")
 
         device_name = str(self.get_parameter("device").value) or p.get(key="sim.device", default=None)
@@ -64,19 +64,19 @@ class NewtonianVisualizerNode(Node):
         self.line_width = float(self.get_parameter("line_width").value)
         self.timeout = float(self.get_parameter("timeout").value)
 
-        odom_topic = str(self.get_parameter("odom_topic").value) or p.get(key="sensors.odom.topic", default="/unitree_go2/odometry")
-        joints_topic = str(self.get_parameter("joint_states_topic").value) or p.get(key="sensors.joint_states.topic", default="/unitree_go2/joint_states")
-        markers_topics = [str(t) for t in self.get_parameter("markers_topics").value if str(t)]
+        odom_topic = str(self.get_parameter("odom").value) or p.get(key="sensors.odom.topic", default="/unitree_go2/odometry")
+        joints_topic = str(self.get_parameter("joint_states").value) or p.get(key="sensors.joint_states.topic", default="/unitree_go2/joint_states")
+        marker_topics = [str(name) for name in self.get_parameter("marker_topics").value if str(name)]
 
         with wp.ScopedDevice(device=self.device):
             self._build_scene(p=p)
             self._open_viewer()
 
         self._state_dirty = True
-        self._marker_msgs: dict[str, MarkerArray | None] = {t: None for t in markers_topics}
-        self._marker_times: dict[str, float | None] = {t: None for t in markers_topics}
-        self._marker_lines: dict[str, set[str]] = {t: set() for t in markers_topics}
-        self._marker_points: dict[str, set[str]] = {t: set() for t in markers_topics}
+        self._marker_msgs: dict[str, MarkerArray | None] = {name: None for name in marker_topics}
+        self._marker_times: dict[str, float | None] = {name: None for name in marker_topics}
+        self._marker_lines: dict[str, set[str]] = {name: set() for name in marker_topics}
+        self._marker_points: dict[str, set[str]] = {name: set() for name in marker_topics}
         self._start_wall = time.monotonic()
 
         marker_qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT)
@@ -84,11 +84,11 @@ class NewtonianVisualizerNode(Node):
             self.create_subscription(msg_type=Odometry, topic=odom_topic, callback=self._on_odom, qos_profile=qos_profile_sensor_data)
         if joints_topic:
             self.create_subscription(msg_type=JointState, topic=joints_topic, callback=self._on_joint_state, qos_profile=qos_profile_sensor_data)
-        for topic in markers_topics:
-            self.create_subscription(msg_type=MarkerArray, topic=topic, callback=lambda msg, t=topic: self._marker_msgs.__setitem__(t, msg), qos_profile=marker_qos)
+        for topic in marker_topics:
+            self.create_subscription(msg_type=MarkerArray, topic=topic, callback=lambda msg, name=topic: self._marker_msgs.__setitem__(name, msg), qos_profile=marker_qos)
 
         self._timer = self.create_timer(timer_period_sec=1.0 / self.rate, callback=self._on_render, clock=RosClock(clock_type=ClockType.SYSTEM_TIME))
-        self.get_logger().info(f"visualizer ready : odom='{odom_topic}', joints='{joints_topic}', markers={markers_topics}")
+        self.get_logger().info(f"visualizer ready : odom='{odom_topic}', joints='{joints_topic}', marker_topics={marker_topics}")
 
     def _build_scene(self, p: Parameters) -> None:
         """

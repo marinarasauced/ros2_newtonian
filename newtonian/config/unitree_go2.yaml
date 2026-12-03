@@ -54,3 +54,13 @@ newtonian:
       joint_targets:
         type: "jointcommand"
         topic: "/unitree_go2/joint_command"
+
+
+newtonian_viz:
+
+  ros__parameters:
+
+    rate: 40.0                          # Hz
+    line_width: 2.0                     # px
+    timeout: 2.0                        # s
+    marker_topics: ["/unitree_go2/terrain/markers"]

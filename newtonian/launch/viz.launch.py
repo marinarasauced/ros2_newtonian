@@ -15,23 +15,17 @@ def _node(context: LaunchContext) -> list:
     config = LaunchConfiguration("config").perform(context=context)
     if not os.path.isabs(config):
         config = os.path.join(share, "config", f"{config}.yaml")
-    markers = [t.strip() for t in LaunchConfiguration("markers_topics").perform(context=context).split(",") if t.strip()]
-    parameters: dict[str, object] = {
-        "config": config,
-        "rate": float(LaunchConfiguration("rate").perform(context=context)),
-        "markers_topics": markers,
-    }
-    for arg in ("odom_topic", "joint_states_topic"):
-        value = LaunchConfiguration(arg).perform(context=context)
-        if value:
-            parameters[arg] = value
+    overrides: dict[str, object] = {"config": config}
+    marker_topics = [t.strip() for t in LaunchConfiguration("marker_topics").perform(context=context).split(",") if t.strip()]
+    if marker_topics:
+        overrides["marker_topics"] = marker_topics
     return [
         Node(
             package="newtonian",
             executable="viz",
             name="newtonian_viz",
             output="screen",
-            parameters=[parameters],
+            parameters=[config, overrides],
         ),
     ]
 
@@ -47,24 +41,9 @@ def generate_launch_description():
                 description="robot config name in config/ or parameter file path",
             ),
             DeclareLaunchArgument(
-                name="odom_topic",
+                name="marker_topics",
                 default_value="",
-                description="odometry topic override (default : sensors.odom.topic from config)",
-            ),
-            DeclareLaunchArgument(
-                name="joint_states_topic",
-                default_value="",
-                description="joint state topic override (default : sensors.joint_states.topic from config)",
-            ),
-            DeclareLaunchArgument(
-                name="markers_topics",
-                default_value="/unitree_go2/terrain/markers",
-                description="comma-separated MarkerArray topics (e.g. terrain markers, rollout lines)",
-            ),
-            DeclareLaunchArgument(
-                name="rate",
-                default_value="40.0",
-                description="viewer render rate in Hz",
+                description="optional comma-separated MarkerArray topics override",
             ),
             OpaqueFunction(
                 function=_node
