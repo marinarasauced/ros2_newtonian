@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+import copy
 import queue
 import threading
 import traceback
@@ -136,16 +137,32 @@ class NewtonianViewer:
         """
         Draws line segments from 'starts' to 'ends' (N, 3) with 'colors' (N, 3) as the batch 'name', or hides the batch when they are 'None'. The viewer has one line width in pixels for all batches.
         """
-        if starts is None or ends is None or colors is None:
+        if starts is None or ends is None or colors is None or len(starts) == 0:
             self.gl.log_lines(name=name, starts=None, ends=None, colors=None)
             return
         self.gl.renderer.line_width = width
-        self.gl.log_lines(
-            name=name,
-            starts=wp.array(starts, dtype=wp.vec3, device=device),
-            ends=wp.array(ends, dtype=wp.vec3, device=device),
-            colors=wp.array(colors, dtype=wp.vec3, device=device),
-        )
+        with wp.ScopedDevice(device=device):
+            self.gl.log_lines(
+                name=name,
+                starts=wp.array(starts, dtype=wp.vec3, device=device),
+                ends=wp.array(ends, dtype=wp.vec3, device=device),
+                colors=wp.array(colors, dtype=wp.vec3, device=device),
+            )
+
+    def draw_points(self, name: str, points: np.ndarray | None, colors: np.ndarray | None, radius: float, device: wp.Device) -> None:
+        """
+        Draws spheres of radius 'radius' at 'points' (N, 3) with 'colors' (N, 3) as the batch 'name', or hides the batch when they are 'None'.
+        """
+        if points is None or colors is None or len(points) == 0:
+            self.gl.log_points(name=name, points=None)
+            return
+        with wp.ScopedDevice(device=device):
+            self.gl.log_points(
+                name=name,
+                points=wp.array(points, dtype=wp.vec3, device=device),
+                radii=radius,
+                colors=wp.array(colors, dtype=wp.vec3, device=device),
+            )
 
     def close(self) -> None:
         """
@@ -297,6 +314,7 @@ class NewtonianViewerThread:
         self._error: BaseException | None = None
         self._stop = False
         self._snapshot: newton.State | None = None
+        self._contacts: newton.Contacts | None = None
         self._job: tuple[float, newton.State, newton.Contacts | None] | None = None
         self._busy = False
         self._wake = threading.Event()
@@ -312,7 +330,7 @@ class NewtonianViewerThread:
         """
         """
         def attach() -> None:
-            self._job, self._busy, self._snapshot = None, False, None
+            self._job, self._busy, self._snapshot, self._contacts = None, False, None, None
             self._real.attach(sim=_NewtonianViewerSimulator(self))
         
         self.sim = sim
@@ -355,22 +373,44 @@ class NewtonianViewerThread:
 
     def render(self, time: float, state: newton.State, contacts: newton.Contacts | None) -> None:
         """
-        Hands a copy of 'state' to the viewer thread, unless it is still drawing the last frame.
+        Hands a copy of 'state' and 'contacts' to the viewer thread, unless it is still drawing the last frame.
         """
         if self._busy or not self.is_running():
             return
         if self._snapshot is None:
             self._snapshot = self.sim.model.state()
         self._snapshot.assign(state)
-        self._job = (time, self._snapshot, contacts)
+        self._job = (time, self._snapshot, self._copy_contacts(contacts=contacts))
         self._busy = True
         self._wake.set()
 
+    def _copy_contacts(self, contacts: newton.Contacts | None) -> newton.Contacts | None:
+        """
+        Returns a copy of the arrays of 'contacts' that the simulator does not write while the viewer thread draws.
+        """
+        if contacts is None:
+            return None
+        if self._contacts is None:
+            self._contacts = copy.copy(contacts)
+            for key, arr in vars(contacts).items():
+                if isinstance(arr, wp.array):
+                    setattr(self._contacts, key, wp.empty_like(arr))
+        for key, arr in vars(contacts).items():
+            if isinstance(arr, wp.array):
+                wp.copy(dest=getattr(self._contacts, key), src=arr)
+        return self._contacts
+
     def draw_lines(self, name: str, starts: np.ndarray | None, ends: np.ndarray | None, colors: np.ndarray | None, device: wp.Device, width: float = 1.5) -> None:
         """
-        Drarws line segments in the viewer thread, or hides the batch when they are 'None'.
+        Draws line segments in the viewer thread, or hides the batch when they are 'None'.
         """
         self._call(fn=lambda: self._real.draw_lines(name=name, starts=starts, ends=ends, colors=colors, device=device, width=width), wait=False)
+
+    def draw_points(self, name: str, points: np.ndarray | None, colors: np.ndarray | None, radius: float, device: wp.Device) -> None:
+        """
+        Draws spheres in the viewer thread, or hides the batch when they are 'None'.
+        """
+        self._call(fn=lambda: self._real.draw_points(name=name, points=points, colors=colors, radius=radius, device=device), wait=False)
 
     def apply(self, state: newton.State) -> None:
         """
