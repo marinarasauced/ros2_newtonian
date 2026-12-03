@@ -47,7 +47,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'sim = newtonian.node:main',
+            'sim = newtonian.simulator:main',
+            'viz = newtonian.visualizer:main',
         ],
     },
 )
