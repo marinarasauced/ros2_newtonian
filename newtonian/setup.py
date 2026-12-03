@@ -29,7 +29,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + PACKAGE]),
         ('share/' + PACKAGE, ['package.xml']),
-        ('share/' + PACKAGE + '/config', glob('config/*.yaml')),
+        *tree(source='config'),
         ('share/' + PACKAGE + '/launch', glob('launch/*.launch.py')),
         *tree(source='descriptions'),
     ],

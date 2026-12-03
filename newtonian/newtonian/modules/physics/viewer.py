@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 
 _PANEL_MARGIN = 10
 _PANEL_ALPHA = 0.7
-_SKY_COLOR = (38.0 / 255.0, 36.0 / 255.0, 38.0 / 255.0)
+_SKY_UPPER = (0.50, 0.67, 0.86)
+_SKY_LOWER = (0.80, 0.85, 0.89)
 _CAMERA_FIELDS = ("pos", "pitch", "yaw", "pivot", "fov")
 
 _STREAM_LOCK = threading.RLock()
@@ -200,11 +201,11 @@ class NewtonianViewer:
 
     def _render_setup(self) -> None:
         """
-        Sets the sky to one flat color.
+        Sets the sky gradient to soft overcast daylight.
         """
         renderer = self.gl.renderer
-        renderer.sky_upper = _SKY_COLOR
-        renderer.sky_lower = _SKY_COLOR
+        renderer.sky_upper = _SKY_UPPER
+        renderer.sky_lower = _SKY_LOWER
 
     # def _render_planes(self) -> None:
     #     """
