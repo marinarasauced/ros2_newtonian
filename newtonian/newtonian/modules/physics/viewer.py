@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Protocol
 import copy
 import queue
 import threading
+import time as _time
 import traceback
 
 import newton
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
 _PANEL_MARGIN = 10
 _PANEL_ALPHA = 0.7
+_RTF_WINDOW = 0.5
 _SKY_UPPER = (0.50, 0.67, 0.86)
 _SKY_LOWER = (0.80, 0.85, 0.89)
 _CAMERA_FIELDS = ("pos", "pitch", "yaw", "pivot", "fov")
@@ -55,6 +57,24 @@ def _serialize_streams() -> None:
     _streams_serialized = True
 
 
+class _StatsProxy:
+    """
+    Forwards imgui calls during the stats overlay and inserts one extra line directly below 'FPS:'.
+    """
+
+    def __init__(self, imgui, after_fps) -> None:
+        self._imgui = imgui
+        self._after_fps = after_fps
+
+    def text(self, s: str) -> None:
+        self._imgui.text(s)
+        if s.startswith("FPS:"):
+            self._after_fps()
+
+    def __getattr__(self, name: str):
+        return getattr(self._imgui, name)
+
+
 class _ViewerHost(Protocol):
     """
     """
@@ -80,6 +100,8 @@ class NewtonianViewer:
         """
         self.gl = newton.viewer.ViewerGL()
         self._reset_requested = False
+        self._rtf = 0.0
+        self._rtf_window: tuple[float, float] | None = None
         self._render_setup()
         self._ui_setup()
         self.attach(sim=sim)
@@ -124,10 +146,28 @@ class NewtonianViewer:
         """
         return self.gl.should_step()
 
+    def _update_rtf(self, sim_time: float) -> None:
+        """
+        Updates the rolling real-time factor from 'sim_time' and wall time.
+        """
+        now = _time.monotonic()
+        if self.is_paused:
+            self._rtf = 0.0
+            self._rtf_window = None
+            return
+        if self._rtf_window is None or sim_time < self._rtf_window[1]:
+            self._rtf_window = (now, sim_time)
+            return
+        wall_dt = now - self._rtf_window[0]
+        if wall_dt >= _RTF_WINDOW:
+            self._rtf = (sim_time - self._rtf_window[1]) / wall_dt
+            self._rtf_window = (now, sim_time)
+
     def render(self, time: float, state: newton.State, contacts: newton.Contacts | None) -> None:
         """
         Renders one frame for the simulator's Newton GL viewer.
         """
+        self._update_rtf(sim_time=time)
         self.gl.begin_frame(time=time)
         self.gl.log_state(state=state)
         if contacts is not None:
@@ -226,8 +266,20 @@ class NewtonianViewer:
         if viewer.gui is None:
             return
         self._ui_stats = (0.0, 0.0)
-        viewer.gui._render_left_panel = lambda: None    # type: ignore[method-assign]
-        viewer.gui.is_capturing = lambda: viewer.gui.is_available and bool(viewer.gui.ui.io.want_text_input)    # type: ignore[method-assign]
+        gui = viewer.gui
+        gui._render_left_panel = lambda: None    # type: ignore[method-assign]
+        gui.is_capturing = lambda: gui.is_available and bool(gui.ui.io.want_text_input)    # type: ignore[method-assign]
+        render_stats = gui._render_stats_overlay
+
+        def _render_stats() -> None:
+            imgui = gui.ui.imgui
+            gui.ui.imgui = _StatsProxy(imgui=imgui, after_fps=lambda: imgui.text(f"RTF: {self._rtf:.2f}x"))
+            try:
+                render_stats()
+            finally:
+                gui.ui.imgui = imgui
+
+        gui._render_stats_overlay = _render_stats    # type: ignore[method-assign]
         viewer.register_ui_callback(callback=self._ui_measure, position="stats")
 
     def _ui_measure(self, imgui) -> None:
