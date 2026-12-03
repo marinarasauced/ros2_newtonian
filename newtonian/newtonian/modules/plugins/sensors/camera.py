@@ -109,6 +109,7 @@ class SensorCameraColor(_Base):
 class SensorCameraDepth(_Base):
     """
     Depth camera, '32FC1' in m; no hit is NaN.
+    The noise standard deviation is 'noise_std' + 'noise_quadratic' * depth^2, as the RMS error of a stereo camera.
     """
 
     def on_model(self, sim: NewtonianSimulator) -> None:
@@ -119,6 +120,7 @@ class SensorCameraDepth(_Base):
         p = self.p
 
         self.noise_std = p.get_float(key="noise_std", default=0.0, at_least=0.0)
+        self.noise_quadratic = p.get_float(key="noise_quadratic", default=0.0, at_least=0.0)
         self.dropout = p.get_float(key="dropout", default=0.0, at_least=0.0)
         if self.dropout > 1.0:
             raise ParameterError(f"{p.prefix}dropout expected at most 1 but got {self.dropout}")
@@ -140,8 +142,9 @@ class SensorCameraDepth(_Base):
         depth = cast(typ="wp.array", val=self.depth).numpy().reshape(self.height, self.width).astype(np.float32)
         depth[depth <= 0.0] = np.nan
 
-        if self.noise_std > 0.0:
-            depth = np.maximum(depth + noise(sim=sim, std=self.noise_std, shape=depth.shape).astype(np.float32), 0.0)
+        if self.noise_std > 0.0 or self.noise_quadratic > 0.0:
+            std = self.noise_std + self.noise_quadratic * np.nan_to_num(depth) ** 2
+            depth = np.maximum(depth + (std * sim.rng.standard_normal(depth.shape)).astype(np.float32), 0.0)
         if self.dropout > 0.0:
             depth[sim.rng.random(depth.shape) < self.dropout] = np.nan
 

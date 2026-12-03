@@ -1,0 +1,26 @@
+newtonian:
+
+  ros__parameters:
+
+    solver:
+      mujoco:
+        nconmax: 850
+
+    environments:
+      ground:
+        type: "terrain"
+        kind: "smooth"
+        amplitude: 0.95
+        wavelength: 3.2
+        octaves: 5
+        persistence: 0.52
+        seed: 3
+        clear: 0.8
+        blend: 2.2
+        size_x: 16.0
+        size_y: 10.0
+        resolution: 0.05
+        mu: 1.0
+        natural: true
+        slope_dirt: 12.5
+        slope_rock: 20.0
