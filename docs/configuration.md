@@ -262,7 +262,7 @@ The first message on a `racecar` or `jointcommand` input turns on the [lazy driv
 | Type | Message | Description |
 |---|---|---|
 | `racecar` | `geometry_msgs/Twist` | Ackermann steering. `linear.x` is speed (m/s), `angular.z` is yaw rate (rad/s). Default `timeout` 0.5 s; after the timeout, the car stops at `max_decel` and the steering goes to 0 |
-| `jointcommand` | `newtonian_msgs/JointCommand` | joint targets and gains by name. `position` and `velocity` set the drive targets; `effort` sets a feed-forward force, which is 0 when it is missing or NaN. `kp` and `kd` set the gains `ke` and `kd` of the drive. Missing or NaN targets and gains, and unknown names, are ignored. Default `timeout` 0; the targets and gains stay after a timeout |
+| `jointcommand` | `newtonian_msgs/CommandJoints` | joint targets and gains by name. `position` and `velocity` set the drive targets; `effort` sets a feed-forward force, which is 0 when it is missing or NaN. `kp` and `kd` set the gains `ke` and `kd` of the drive. Missing or NaN targets and gains, and unknown names, are ignored. Default `timeout` 0; the targets and gains stay after a timeout |
 | `markers` | `visualization_msgs/MarkerArray` | draws the `LINE_LIST` and `LINE_STRIP` markers in the viewer, for example the rollouts of a planner. It does not command the robot. Default `timeout` 0.5 s of simulation time; with no new message for this time, the lines are hidden |
 
 **`racecar` keys:**

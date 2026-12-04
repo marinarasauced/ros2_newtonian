@@ -21,7 +21,7 @@ from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 
-from newtonian_msgs.msg import BaseCommand, JointCommand
+from newtonian_msgs.msg import CommandBase, CommandJoints
 from newtonian_srvs.srv import Configure
 
 from newtonian_benchmarks.modules.plugins.profiles import Command
@@ -68,11 +68,11 @@ class BenchmarkNode(Node):
         self.create_subscription(Clock, "/clock", self._on_clock, QoSProfile(depth=1))
         self.create_subscription(Odometry, topics["ground_truth"], self._on_odometry, qos_profile_sensor_data)
         self.create_subscription(JointState, topics["joint_state"], self._on_joint_state, qos_profile_sensor_data)
-        self.create_subscription(JointCommand, topics["joint_command"], self._on_command, QoSProfile(depth=50))
+        self.create_subscription(CommandJoints, topics["joint_command"], self._on_command, QoSProfile(depth=50))
 
         # publisher and service client
         self.command_topic = command_topic
-        self.pub = self.create_publisher(BaseCommand, command_topic, QoSProfile(depth=5))
+        self.pub = self.create_publisher(CommandBase, command_topic, QoSProfile(depth=5))
         self.configure_cli = self.create_client(Configure, "/newtonian/configure")
 
         # spin in a thread, so that the runner can wait on the records
@@ -111,7 +111,7 @@ class BenchmarkNode(Node):
             return
 
         self.destroy_publisher(self.pub)
-        self.pub = self.create_publisher(BaseCommand, topic, QoSProfile(depth=5))
+        self.pub = self.create_publisher(CommandBase, topic, QoSProfile(depth=5))
         self.command_topic = topic
 
     def start(self, profile: dict[str, Any], duration: float) -> None:
@@ -163,7 +163,7 @@ class BenchmarkNode(Node):
         self._next_tx = max(self._next_tx + 1.0 / self.rate, t + 0.5 / self.rate)
         vx, vy, wz, h = self.command.at(t=t)
 
-        m = BaseCommand()
+        m = CommandBase()
         m.header.stamp = msg.clock
         m.vx, m.vy, m.yaw_rate, m.height = vx, vy, wz, h
         self.pub.publish(m)
@@ -203,7 +203,7 @@ class BenchmarkNode(Node):
         t = msg.header.stamp.sec + 1.0e-9 * msg.header.stamp.nanosec
         self.js.append((t, list(msg.velocity), list(msg.effort)))
 
-    def _on_command(self, msg: JointCommand) -> None:
+    def _on_command(self, msg: CommandJoints) -> None:
         """
         Records the arrival of a joint command.
         """

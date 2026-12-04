@@ -81,14 +81,14 @@ class EnvironmentTerrain(Environment):
         hy = p.get_float(key="size_y", default=10.0, above=0.0)
         resolution = p.get_float(key="resolution", default=0.05, above=0.0)
 
-        cols = int(round(2 * hx / resolution)) + 1
+        columns = int(round(2 * hx / resolution)) + 1
         rows = int(round(2 * hy / resolution)) + 1
-        if cols * rows > 8_000_000:
-            raise ParameterError(f"{p.prefix}resolution gives {cols * rows} cells which exceeds allowed quantity")
+        if columns * rows > 8_000_000:
+            raise ParameterError(f"{p.prefix}resolution gives {columns * rows} cells which exceeds allowed quantity")
 
-        h = self.heights(xs=np.linspace(start=-hx, stop=hx, num=cols), ys=np.linspace(start=-hy, stop=hy, num=rows)).astype(np.float32)
+        h = self.heights(xs=np.linspace(start=-hx, stop=hx, num=columns), ys=np.linspace(start=-hy, stop=hy, num=rows)).astype(np.float32)
         hmin, self.hmax = float(h.min()), float(h.max())
-        field = newton.Heightfield(data=h, nrow=rows, ncol=cols, hx=hx, hy=hy, min_z=hmin, max_z=max(self.hmax, hmin + 1.0e-3))
+        field = newton.Heightfield(data=h, nrow=rows, ncol=columns, hx=hx, hy=hy, min_z=hmin, max_z=max(self.hmax, hmin + 1.0e-3))
 
         natural = p.get_bool(key="natural", default=False)
         hfield_cfg = copy.copy(self.cfg)
@@ -171,22 +171,22 @@ class EnvironmentTerrain(Environment):
         slope_rock = p.get_float(key="slope_rock", default=24.0, above=slope_dirt)
         seed = p.get_int(key="seed", default=0)
 
-        rows, cols = h.shape
-        xs, ys = np.linspace(start=-hx, stop=hx, num=cols), np.linspace(start=-hy, stop=hy, num=rows)
+        rows, columns = h.shape
+        xs, ys = np.linspace(start=-hx, stop=hx, num=columns), np.linspace(start=-hy, stop=hy, num=rows)
         X, Y = np.meshgrid(xs, ys)
         vertices = np.stack([X.ravel(), Y.ravel(), h.ravel()], axis=-1).astype(np.float32)
         dy, dx = np.gradient(h.astype(np.float64), resolution)
-        normals = np.stack([-dx.ravel(), -dy.ravel(), np.ones(rows * cols, dtype=np.float64)], axis=-1)
+        normals = np.stack([-dx.ravel(), -dy.ravel(), np.ones(rows * columns, dtype=np.float64)], axis=-1)
         normals = (normals / np.linalg.norm(normals, axis=-1, keepdims=True)).astype(np.float32)
-        r, c = np.meshgrid(np.arange(rows - 1), np.arange(cols - 1), indexing="ij")
-        v0 = (r * cols + c).ravel()
-        indices = np.stack([v0, v0 + 1, v0 + cols + 1, v0, v0 + cols + 1, v0 + cols], axis=-1).astype(np.int32).ravel()
+        r, c = np.meshgrid(np.arange(rows - 1), np.arange(columns - 1), indexing="ij")
+        v0 = (r * columns + c).ravel()
+        indices = np.stack([v0, v0 + 1, v0 + columns + 1, v0, v0 + columns + 1, v0 + columns], axis=-1).astype(np.int32).ravel()
 
-        scale = max(1, min(2, 1536 // max(rows, cols)))
-        th, tw = rows * scale, cols * scale
+        scale = max(1, min(2, 1536 // max(rows, columns)))
+        th, tw = rows * scale, columns * scale
         texture = _natural_texture(h=h, hx=hx, hy=hy, resolution=resolution, scale=scale, slope_dirt=slope_dirt, slope_rock=slope_rock, seed=seed, stone_ranges=stone_ranges)
 
-        u = np.linspace(start=0.5 / tw, stop=1.0 - 0.5 / tw, num=cols, dtype=np.float32)
+        u = np.linspace(start=0.5 / tw, stop=1.0 - 0.5 / tw, num=columns, dtype=np.float32)
         v = np.linspace(start=1.0 - 0.5 / th, stop=0.5 / th, num=rows, dtype=np.float32)
         U, V = np.meshgrid(u, v)
         uvs = np.stack([U.ravel(), V.ravel()], axis=-1)
@@ -259,11 +259,11 @@ def _upsample(a: np.ndarray, scale: int) -> np.ndarray:
     """
     if scale <= 1:
         return a
-    rows, cols = a.shape
+    rows, columns = a.shape
     ry = np.linspace(start=0.0, stop=rows - 1.0, num=rows * scale)
-    rx = np.linspace(start=0.0, stop=cols - 1.0, num=cols * scale)
+    rx = np.linspace(start=0.0, stop=columns - 1.0, num=columns * scale)
     iy = np.clip(ry.astype(int), 0, rows - 2)
-    ix = np.clip(rx.astype(int), 0, cols - 2)
+    ix = np.clip(rx.astype(int), 0, columns - 2)
     fy, fx = (ry - iy)[:, None], (rx - ix)[None, :]
     return (
         (1.0 - fy) * ((1.0 - fx) * a[iy[:, None], ix[None, :]] + fx * a[iy[:, None], ix[None, :] + 1])
@@ -282,12 +282,12 @@ def _cobblestone_rgb(X: np.ndarray, Y: np.ndarray, grain: np.ndarray, speckle: n
     row_f = wy / sy
     row = np.floor(row_f).astype(np.int32)
     fy = row_f - row
-    col_f = (wx + np.float32(0.5) * sx * (row & 1)) / sx
-    col = np.floor(col_f).astype(np.int32)
-    fx = col_f - col
+    column_f = (wx + np.float32(0.5) * sx * (row & 1)) / sx
+    column = np.floor(column_f).astype(np.int32)
+    fx = column_f - column
 
-    h1 = np.mod(np.sin(col * np.float32(127.1) + row * np.float32(311.7)) * np.float32(43758.5453), np.float32(1.0))
-    h2 = np.mod(np.sin(col * np.float32(269.5) + row * np.float32(183.3)) * np.float32(43758.5453), np.float32(1.0))
+    h1 = np.mod(np.sin(column * np.float32(127.1) + row * np.float32(311.7)) * np.float32(43758.5453), np.float32(1.0))
+    h2 = np.mod(np.sin(column * np.float32(269.5) + row * np.float32(183.3)) * np.float32(43758.5453), np.float32(1.0))
 
     dx = np.minimum(fx, np.float32(1.0) - fx) * sx
     dy = np.minimum(fy, np.float32(1.0) - fy) * sy
@@ -310,7 +310,7 @@ def _cobblestone_rgb(X: np.ndarray, Y: np.ndarray, grain: np.ndarray, speckle: n
 
 def _natural_texture(h: np.ndarray, hx: float, hy: float, resolution: float, scale: int, slope_dirt: float, slope_rock: float, seed: int, stone_ranges: list[tuple[float, float]] | None = None) -> np.ndarray:
     """
-    Returns an uint8 RGB texture of shape (rows * scale, cols * scale, 3) blending grass, dirt, and gravel by slope with cavity and elevation shading.
+    Returns an uint8 RGB texture of shape (rows * scale, columns * scale, 3) blending grass, dirt, and gravel by slope with cavity and elevation shading.
     When 'stone_ranges' is given, those x intervals are shaded as cobblestone while surrounding ground and the top platform stay natural grass.
     """
     hf = h.astype(np.float64)

@@ -188,9 +188,9 @@ class Robot(Plugin):
         Writes 'gains' to the lazy drives, and notifies the solver.
         """
         model = sim.model
-        for col, arr in enumerate((require(arr=model.joint_target_ke), require(arr=model.joint_target_kd))):
+        for column, arr in enumerate((require(arr=model.joint_target_ke), require(arr=model.joint_target_kd))):
             values = arr.numpy()
-            values[self._lazy_dofs] = gains[:, col]
+            values[self._lazy_dofs] = gains[:, column]
             arr.assign(values)
         sim.solver.notify_model_changed(newton.ModelFlags.JOINT_DOF_PROPERTIES)
 

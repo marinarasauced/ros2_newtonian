@@ -9,7 +9,7 @@ from rclpy.qos import QoSProfile, qos_profile_sensor_data
 
 from sensor_msgs.msg import JointState
 
-from newtonian_msgs.msg import BaseCommand, JointCommand
+from newtonian_msgs.msg import CommandBase, CommandJoints
 
 
 NAMES = [f"{leg}_{joint}_joint" for leg in ("FR", "FL", "RR", "RL") for joint in ("hip", "thigh", "calf")]
@@ -33,15 +33,15 @@ class StandController(Node):
         self.kd = self.declare_parameter("kd", 3.0).value
         self.busy = self.declare_parameter("busy_ms", 0.0).value / 1000.0
 
-        self.cmd: BaseCommand | None = None
+        self.cmd: CommandBase | None = None
         self._next = 0.0
 
         # topics
-        self.pub = self.create_publisher(JointCommand, "/go2/control", QoSProfile(depth=10))
-        self.create_subscription(BaseCommand, "/go2/base_command", self._on_command, QoSProfile(depth=5))
+        self.pub = self.create_publisher(CommandJoints, "/go2/control", QoSProfile(depth=10))
+        self.create_subscription(CommandBase, "/go2/base_command", self._on_command, QoSProfile(depth=5))
         self.create_subscription(JointState, "/go2/sensors/jointstate", self._on_joint_state, qos_profile_sensor_data)
 
-    def _on_command(self, msg: BaseCommand) -> None:
+    def _on_command(self, msg: CommandBase) -> None:
         """
         Stores the last base command.
         """
@@ -63,7 +63,7 @@ class StandController(Node):
         self._burn()
 
         # stand pose
-        out = JointCommand()
+        out = CommandJoints()
         out.header.stamp = msg.header.stamp
         out.name = NAMES
         out.position = list(HOME)

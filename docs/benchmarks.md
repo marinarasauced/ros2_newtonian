@@ -59,7 +59,7 @@ The scene needs a sensor that publishes the ground-truth topic, and drives that 
 | Key | Description |
 |---|---|
 | `name` | name of the controller. Folder of its traces, and column `controller` of the results |
-| `command.topic` | where the benchmark publishes `newtonian_msgs/BaseCommand` (vx and vy in the heading frame, yaw rate, height) |
+| `command.topic` | where the benchmark publishes `newtonian_msgs/CommandBase` (vx and vy in the heading frame, yaw rate, height) |
 | `launch.cmd` | command line of the controller. `${VAR}` is expanded from the environment |
 | `rate_hz` | expected rate of the joint commands. Fewer commands count as missed cycles |
 | `reset` | `none` (the controller keeps running when the simulator resets) or `restart` (new process for each trial) |
@@ -68,7 +68,7 @@ The scene needs a sensor that publishes the ground-truth topic, and drives that 
 The controller :
 
 1. subscribes to the sensor topics of the scene and to the base command ;
-2. publishes `newtonian_msgs/JointCommand` on the joint command topic ;
+2. publishes `newtonian_msgs/CommandJoints` on the joint command topic ;
 3. uses sim time (`use_sim_time:=true`), never the wall clock ;
 4. survives a reset of the simulator, where the clock goes back to 0.
 

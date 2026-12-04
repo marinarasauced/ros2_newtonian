@@ -170,10 +170,10 @@ def grid(df: pd.DataFrame, a: str, b: str) -> str:
     """
     Returns the pass rate for each pair of values of the axes 'a' and 'b' as a table.
     """
-    cols = list(pd.unique(df[b]))
-    rows = [[str(r), *[cell(passed=df[(df[a] == r) & (df[b] == c)]["pass"]) for c in cols]] for r in pd.unique(df[a])]
+    columns = list(pd.unique(df[b]))
+    rows = [[str(r), *[cell(passed=df[(df[a] == r) & (df[b] == c)]["pass"]) for c in columns]] for r in pd.unique(df[a])]
 
-    return markdown_table(header=[f"{a[5:]} \\ {b[5:]}", *map(str, cols)], rows=rows)
+    return markdown_table(header=[f"{a[5:]} \\ {b[5:]}", *map(str, columns)], rows=rows)
 
 
 def grid_title(df: pd.DataFrame, a: str, b: str) -> str:
