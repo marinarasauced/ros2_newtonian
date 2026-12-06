@@ -8,33 +8,49 @@
 
 ## Architecture
 
-```zsh
+```text
 newtonian/
+    newtonian/
+        simulator.py             ROS 2 simulator node (entry point: sim)
+        visualizer.py            ROS 2 kinematics & marker GL viewer (entry point: viz)
+        modules/
+            params.py            Parameters
+            registry.py          Registry
+            arrays.py
+            transforms.py
+            paths.py
+            benchmarking/
+                benchmark.py     NewtonianBenchmarker (~/configure hooks)
+            physics/
+                simulator.py     NewtonianSimulator
+                viewer.py        NewtonianViewer
+            plugins/
+                base.py          Plugin
+                environments/    groundplane, track, terrain
+                robots/          mjcf, urdf, usd
+                sensors/         imu, lidar, camera, odometry, jointstate, contact
+                inputs/          racecar, jointcommand, markers
+                solvers/         mujoco, featherstone, kamino, xpbd
+    config/                      scene configs and terrains/*.yaml presets
+    descriptions/                robot models and track maps
+    launch/                      sim.launch.py, viz.launch.py
 
-    node.py                  ROS 2 node
-
-    modules/
-        params.py            Parameters
-        registry.py          Registry
-        arrays.py
-        transforms.py
-        paths.py
-
-        physics/
-            simulator.py     NewtonianSimulator
-            viewer.py        NewtonianViewer
-
-        plugins/
-            base.py          Plugin
-            environments/    groundplane, track
-            robots/          mjcf, urdf, usd
-            sensors/         imu, lidar, camera, odometry, jointstate, contact
-            inputs/          racecar, jointcommand, markers
-            solvers/         mujoco, featherstone, kamino, xpbd
-
-config/                      parameter files
-descriptions/                robot files
-launch/                      sim.launch.py
+newtonian_benchmarks/
+    newtonian_benchmarks/
+        node.py                  BenchmarkNode and CLI (entry point: bench)
+        plots.py                 Offline plotting suite (entry point: plot)
+        example.py               Minimal stand controller (entry point: example)
+        modules/
+            config.py            YAML loading, hashing, and config snapshots
+            scene.py             Terrain surfaces, relative units, joint limits
+            sweep.py             Axis library, suites, sampling, trial specs
+            profiles.py          Command profiles (step, ramp, sine, stop_and_go)
+            metrics.py           Metrics, failure labels, warnings, pass rule
+            traces.py            CSV/JSON I/O and summary aggregation
+            video.py             Offline Newton rendering and side-by-side tiling
+            runner/              BenchmarkRunner, Session, Process
+    config/                      benchmarks.yaml
+    launch/                      bench.launch.py, plot.launch.py
 ```
 
 ## Build order
