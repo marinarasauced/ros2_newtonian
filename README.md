@@ -7,6 +7,8 @@
 
 ROS 2 packages wrapping the [Newton](https://github.com/newton-physics/newton) physics engine. Scenes (environments, robots, sensors, inputs, solvers) are defined in a single YAML parameter file and can be rebuilt or reconfigured at runtime.
 
+![Unitree Go2 on smooth terrain](docs/images/terrains/smooth.png)
+
 | Package | Description |
 |---|---|
 | `newtonian` | Simulator node (`sim`), kinematics/marker viewer (`viz`), scene configs, terrains, and robot descriptions |
