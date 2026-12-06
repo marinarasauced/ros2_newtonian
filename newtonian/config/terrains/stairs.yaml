@@ -1,4 +1,4 @@
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -17,6 +17,7 @@ newtonian:
         down: true
         platform: 3.0
         clear: 0.6
+        seed: 42
         size_x: 16.0
         size_y: 8.0
         resolution: 0.04

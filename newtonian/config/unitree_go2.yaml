@@ -1,4 +1,4 @@
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -48,25 +48,25 @@ newtonian:
             type: "imu",
             site: "imu",
             rate: 100.0,
-            topic: "/unitree_go2/imu"
+            topic: "imu"
           }
           odom: {
             type: "odometry",
             child_frame_id: "base_link",
             rate: 250.0,
-            topic: "/unitree_go2/odometry"
+            topic: "odometry"
           }
           joint_states: {
             type: "jointstate",
             joints: ["FR_*", "FL_*", "RR_*", "RL_*"],
             rate: 250.0,
-            topic: "/unitree_go2/joint_states"
+            topic: "joint_states"
           }
           feet: {
             type: "contact_scalar",
             shapes: ["FR", "FL", "RR", "RL"],
             rate: 100.0,
-            topic: "/unitree_go2/contacts"
+            topic: "contacts"
           }
           lidar: {
             type: "lidar_3d",
@@ -78,7 +78,7 @@ newtonian:
             range_max: 30.0,
             noise_std: 0.02,
             latency: 0.02,
-            topic: "/unitree_go2/lidar/cloud"
+            topic: "lidar/cloud"
           }
           # depth: {
           #   type: "camera_depth",
@@ -95,20 +95,25 @@ newtonian:
           #   latency: 0.03,
           #   qos: "default",
           #   qos_depth: 2,
-          #   topic: "/unitree_go2/depth"
+          #   topic: "depth"
           # }
 
     inputs:
       joint_targets:
         type: "jointcommand"
-        topic: "/unitree_go2/joint_command"
+        topic: "joint_command"
 
 
-newtonian_viz:
+/**/newtonian_viz:
 
   ros__parameters:
 
     rate: 40.0                          # Hz
     line_width: 2.0                     # px
     timeout: 2.0                        # s
-    marker_topics: ["/unitree_go2/terrain/markers"]
+    marker_topics: ["terrain/markers"]
+    colorbar: true
+    colorbar_topic: "terrain/markers"
+    colorbar_min: -0.2                  # m (blue) ; fallback if colorbar_topic omits metadata
+    colorbar_max: 0.3                   # m (red) ; fallback if colorbar_topic omits metadata
+    colorbar_label: "Rel. height (m)"

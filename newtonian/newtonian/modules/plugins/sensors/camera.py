@@ -36,8 +36,8 @@ class _Base(SensorRaytrace):
         """
         if not self.publish_info:
             return []
-        head, _, _ = self.topic.rpartition("/")
-        topic = f"{head}/camera_info" if head else f"{self.topic}/camera_info"
+        head, sep, _ = self.topic.rpartition("/")
+        topic = f"{head}/camera_info" if sep else "camera_info"
         return [_CameraInfo(camera=self, topic=topic)]
 
     def on_model(self, sim: NewtonianSimulator) -> None:

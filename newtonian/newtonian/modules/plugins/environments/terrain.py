@@ -38,7 +38,7 @@ class EnvironmentTerrain(Environment):
             wavelength = p.get_float(key="wavelength", default=0.8, above=0.0)
             octaves = p.get_int(key="octaves", default=3, at_least=1)
             persistence = p.get_float(key="persistence", default=0.5, above=0.0)
-            rng = np.random.default_rng(p.get_int(key="seed", default=0))
+            rng = np.random.default_rng(p.get_int(key="seed", default=42))
             h = _fractal_noise(X=X, Y=Y, wavelength=wavelength, octaves=octaves, persistence=persistence, rng=rng)
             h = amplitude * (h - h.min()) / max(float(np.ptp(h)), 1.0e-9)
             clear = p.get_float(key="clear", default=0.6, at_least=0.0)
@@ -94,7 +94,8 @@ class EnvironmentTerrain(Environment):
         hfield_cfg = copy.copy(self.cfg)
         if natural:
             hfield_cfg.is_visible = False
-        builder.add_shape_heightfield(xform=wp.transform(wp.vec3(0.0, 0.0, 0.0), wp.quat_identity()), heightfield=field, cfg=hfield_cfg, color=self.color)
+        custom = {"mujoco:hfield_base": 1.0} if "mujoco:hfield_base" in builder.custom_attributes else None
+        builder.add_shape_heightfield(xform=wp.transform(wp.vec3(0.0, 0.0, 0.0), wp.quat_identity()), heightfield=field, cfg=hfield_cfg, color=self.color, custom_attributes=custom)
         if natural:
             stone_ranges = self._stairs_stone_ranges(hx=hx) if p.get(key="kind", default="flat") == "stairs" else None
             self._natural_mesh(builder=builder, h=h, hx=hx, hy=hy, resolution=resolution, stone_ranges=stone_ranges)
@@ -169,7 +170,7 @@ class EnvironmentTerrain(Environment):
         p = self.p
         slope_dirt = p.get_float(key="slope_dirt", default=12.0, above=0.0)
         slope_rock = p.get_float(key="slope_rock", default=24.0, above=slope_dirt)
-        seed = p.get_int(key="seed", default=0)
+        seed = p.get_int(key="seed", default=42)
 
         rows, columns = h.shape
         xs, ys = np.linspace(start=-hx, stop=hx, num=columns), np.linspace(start=-hy, stop=hy, num=rows)

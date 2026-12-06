@@ -56,7 +56,7 @@ class Parameters:
         Builds flattened tree from yaml.
         """
         data = yaml.safe_load(Path(path).read_text())
-        for key in (node_name, f"/{node_name}", "/**"):
+        for key in (node_name, f"/{node_name}", f"/**/{node_name}", "/**"):
             if key in data:
                 data = data[key]
                 break

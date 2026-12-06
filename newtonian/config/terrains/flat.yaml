@@ -1,4 +1,4 @@
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -10,6 +10,7 @@ newtonian:
       ground:
         type: "terrain"
         kind: "flat"
+        seed: 42
         size_x: 16.0
         size_y: 10.0
         resolution: 0.05

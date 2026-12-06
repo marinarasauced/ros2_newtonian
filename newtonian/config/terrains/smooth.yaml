@@ -1,4 +1,4 @@
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -14,7 +14,7 @@ newtonian:
         wavelength: 3.2
         octaves: 5
         persistence: 0.52
-        seed: 3
+        seed: 42
         clear: 0.8
         blend: 2.2
         size_x: 16.0

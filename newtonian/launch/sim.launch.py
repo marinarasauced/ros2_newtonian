@@ -32,11 +32,13 @@ def _node(context: LaunchContext) -> list:
             overrides[key] = float(value)
     if overrides:
         parameters.append(overrides)
+    namespace = LaunchConfiguration("namespace").perform(context=context).strip("/")
     return [
         Node(
             package="newtonian",
             executable="sim",
             name="newtonian",
+            namespace=namespace,
             output="screen",
             parameters=parameters,
         ),
@@ -52,6 +54,11 @@ def generate_launch_description():
                 name="config",
                 default_value="racecar",
                 description="config name or parameter file path",
+            ),
+            DeclareLaunchArgument(
+                name="namespace",
+                default_value="",
+                description="optional ROS 2 namespace for the simulator node",
             ),
             DeclareLaunchArgument(
                 name="terrain",
