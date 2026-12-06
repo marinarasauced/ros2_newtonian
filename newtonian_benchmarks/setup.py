@@ -16,6 +16,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + PACKAGE]),
         ('share/' + PACKAGE, ['package.xml']),
         ('share/' + PACKAGE + '/config', glob('config/*.yaml')),
+        ('share/' + PACKAGE + '/launch', glob('launch/*.launch.py')),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],
@@ -32,6 +33,7 @@ setup(
     entry_points={
         'console_scripts': [
             'bench = newtonian_benchmarks.node:main',
+            'plot = newtonian_benchmarks.plots:main',
             'example = newtonian_benchmarks.example:main',
         ],
     },

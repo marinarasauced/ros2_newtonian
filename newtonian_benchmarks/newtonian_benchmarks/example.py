@@ -32,14 +32,17 @@ class StandController(Node):
         self.kp = self.declare_parameter("kp", 60.0).value
         self.kd = self.declare_parameter("kd", 3.0).value
         self.busy = self.declare_parameter("busy_ms", 0.0).value / 1000.0
+        joint_command_topic = str(self.declare_parameter("joint_command", "joint_command").value)
+        base_command_topic = str(self.declare_parameter("base_command", "base_command").value)
+        joint_states_topic = str(self.declare_parameter("joint_states", "joint_states").value)
 
         self.cmd: CommandBase | None = None
         self._next = 0.0
 
         # topics
-        self.pub = self.create_publisher(CommandJoints, "/go2/control", QoSProfile(depth=10))
-        self.create_subscription(CommandBase, "/go2/base_command", self._on_command, QoSProfile(depth=5))
-        self.create_subscription(JointState, "/go2/sensors/jointstate", self._on_joint_state, qos_profile_sensor_data)
+        self.pub = self.create_publisher(CommandJoints, joint_command_topic, QoSProfile(depth=10))
+        self.create_subscription(CommandBase, base_command_topic, self._on_command, QoSProfile(depth=5))
+        self.create_subscription(JointState, joint_states_topic, self._on_joint_state, qos_profile_sensor_data)
 
     def _on_command(self, msg: CommandBase) -> None:
         """

@@ -10,39 +10,41 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from newtonian_benchmarks.modules.hooks import find_pushes, to_request
-from newtonian_benchmarks.modules.plugins import metrics
+from newtonian_benchmarks.modules import metrics
+from newtonian_benchmarks.modules.config import scene_params
 from newtonian_benchmarks.modules.runner.processes import Process, expand_environment
+from newtonian_benchmarks.modules.scene import TerrainSurface, extract_effort_limits, find_pushes, resolve_parameters, to_request
 from newtonian_benchmarks.modules.sweep import COMMAND_KEYS
-from newtonian_benchmarks.modules.units import resolve_parameters
+from newtonian_benchmarks.modules.traces import dump_json, write_trial_trace
+
+
+def _with_namespace(cmd: list[str], namespace: str) -> list[str]:
+    """
+    Appends ROS 2 namespace remapping ('__ns:=/<namespace>') to 'cmd' when 'namespace' is non-empty and not already set.
+    """
+    ns = namespace.strip("/")
+    if not ns or any("__ns:=" in arg for arg in cmd):
+        return list(cmd)
+    if "--ros-args" in cmd:
+        return [*cmd, "-r", f"__ns:=/{ns}"]
+    return [*cmd, "--ros-args", "-r", f"__ns:=/{ns}"]
 
 if TYPE_CHECKING:
     from newtonian_benchmarks.node import BenchmarkNode
 
 
-def _stack(rows: list, joints: int) -> np.ndarray:
-    """
-    Returns the rows (time, first list, second list) as one array of time, then 'joints' values of each list.
-    """
-    out = np.zeros((len(rows), 1 + 2 * joints))
-    for i, (t, a, b) in enumerate(rows):
-        out[i, 0] = t
-        out[i, 1 : 1 + min(len(a), joints)] = a[:joints]
-        out[i, 1 + joints : 1 + joints + min(len(b), joints)] = b[:joints]
-
-    return out
-
-
 class Session:
     """
-    Simulator and controller of one scene.
+    Simulator, auxiliary stack nodes (e.g. estimators), and controller of one scene.
     """
 
     def __init__(self, suite: dict[str, Any], scene_cfg: Path, out: Path, env: dict[str, str], node: BenchmarkNode, tag: str) -> None:
         """
-        Starts the simulator.
+        Starts the simulator and loads the scene's TerrainSurface.
         """
         self.suite = suite
+        self.scene_cfg = Path(scene_cfg)
+        self.namespace = str(suite["robot_profile"].get("namespace", "")).strip("/")
         self.ctl: dict[str, Any] = {}
         self.rtf_used = 1.0 if suite.get("rtf", 1.0) == "auto" else float(suite.get("rtf", 1.0))
         self.out = out
@@ -50,24 +52,29 @@ class Session:
         self.node = node
         self.tag = tag
         self.ctl_proc: Process | None = None
+        self.aux_procs: dict[str, tuple[dict[str, Any], Process]] = {}
+        self.calibration: list[dict[str, Any]] = []
+
+        # precompute terrain surface and drive effort limits once per scene
+        self.surface = TerrainSurface.from_scene(self.scene_cfg)
+        self.drive_specs = extract_effort_limits(self.scene_cfg)
+        self.node.set_terrain(self.surface)
 
         # simulator : its process, and the sensors that may get latency (not the ground truth)
-        cmd = ["ros2", "run", "newtonian", "sim", "--ros-args", "--params-file", str(scene_cfg)]
-        self.sim = Process(cmd, out / "logs" / f"{tag}_sim.log", env)
-        params = yaml.safe_load(scene_cfg.read_text())["newtonian"]["ros__parameters"]
+        cmd = _with_namespace(["ros2", "run", "newtonian", "sim", "--ros-args", "--params-file", str(scene_cfg)], self.namespace)
+        self.sim = Process(cmd, out / "meta" / "logs" / f"{tag}_sim.log", env)
+        params = scene_params(yaml.safe_load(scene_cfg.read_text()))
         truth = suite["robot_profile"]["topics"]["ground_truth"]
         self.sensors = [name for name, sensor in params.get("sensors", {}).items() if sensor.get("topic", name) != truth]
 
-        # the service appears when the simulator is built ; a simulator that exited is reported at once
         t0 = time.monotonic()
         while not node.configure_cli.service_is_ready():
             if not self.sim.is_alive():
                 raise RuntimeError(f"simulator exited, see {self.sim.log}")
             if time.monotonic() - t0 > 90.0:
-                raise TimeoutError(f"service /newtonian/configure not available, see {self.sim.log}")
+                raise TimeoutError(f"service {node.configure_cli.srv_name} not available, see {self.sim.log}")
             time.sleep(0.2)
 
-        # facts about the scene
         info = node.configure({"query": "info"}, timeout=90.0)
         self.frame_rate = float(info["frame_rate"])
         self.mass = float(info["mass"])
@@ -76,17 +83,16 @@ class Session:
 
     def start(self, ctl: dict[str, Any]) -> None:
         """
-        Starts the controller 'ctl' and finds the real-time factor.
+        Starts the controller stack 'ctl' and calibrates the real-time factor when 'rtf' is 'auto'.
         """
         self.ctl = ctl
         self.node.set_command_topic(topic=ctl["command"]["topic"])
-        self._start_controller()
+        self._start_stack(seed=int(self.suite.get("seeds", [42])[0]))
 
-        # real-time factor : the one of the file, or the highest one at which both sides keep up
         if self.suite.get("rtf", 1.0) == "auto":
             self.rtf_used = self._calibrate(candidates=self.suite.get("rtf_candidates", [1.0, 1.25, 1.5, 2.0, 3.0, 4.0]))
             self.node.get_logger().info(f"[{self.tag}] {ctl['name']} : real-time factor {self.rtf_used} ; probes {json.dumps(self.calibration)}")
-            (self.out / f"calibration_{self.tag}_{ctl['name']}.json").write_text(json.dumps({"rtf": self.rtf_used, "probes": self.calibration}, indent=1))
+            dump_json(self.out / "meta" / "logs" / f"calibration_{self.tag}_{ctl['name']}.json", {"rtf": self.rtf_used, "probes": self.calibration})
         else:
             self.rtf_used = float(self.suite.get("rtf", 1.0))
 
@@ -100,29 +106,37 @@ class Session:
         settle = float(params.get("settle", 1.0))
         duration = float(params.get("duration", 8.0))
         rtf = float(params.get("rtf", self.rtf_used))
+        seed = int(t["seed"])
 
-        # a controller without a reset starts again
-        if self.ctl.get("reset", "none") == "restart":
-            self._start_controller()
+        # restart controller and/or auxiliary nodes configured with reset='restart'
+        self._reset_stack_processes(seed=seed)
 
-        # scene : reset, physics, pushes, latency, seed ; the timing starts again
-        req = to_request(params=params, sensors=self.sensors)
-        req["seed"] = int(t["seed"])
+        # scene : reset, physics, pushes, latency, seed ; timing starts again
+        latency_mode = str(cfg.get("latency_mode", self.suite.get("latency_mode", "add")))
+        req = to_request(params=params, sensors=self.sensors, latency_mode=latency_mode)
+        req["seed"] = seed
         req["timing"] = True
         req.setdefault("rtf", rtf)
         node.configure(req)
 
-        # the simulator warms up ; the timing of the warm-up is discarded
+        # wait for simulator warm-up, ensure clock restarted on the new trial timeline, reset estimators, and discard warm-up timing
         self._wait_warmup()
+        self._wait_post_warmup_clock()
+        self._call_reset_services()
         node.configure({"timing": True})
 
-        # command profile and recording
+        # command profile and recording with per-trial thresholds
+        thresholds = {**cfg.get("thresholds", {}), "cmd_period": 1.0 / float(self.ctl["rate_hz"]) if self.ctl.get("rate_hz") else None}
         profile = {k: params[k] for k in COMMAND_KEYS if k in params}
         profile["settle"] = settle
         profile.setdefault("height", self.height)
-        node.start(profile=profile, duration=duration)
+        node.start(
+            profile=profile,
+            duration=duration,
+            fall_tilt=float(thresholds.get("fall_tilt", metrics.DEFAULTS["fall_tilt"])),
+            fall_height=float(thresholds.get("fall_height", metrics.DEFAULTS["fall_height"])),
+        )
 
-        # the node ends the trial at the duration, or after a fall ; the wall time is limited
         wall0 = time.monotonic()
         limit = duration / rtf * 3.0 + 30.0
         status = "ok"
@@ -138,50 +152,75 @@ class Session:
             if self.ctl_proc is not None and not self.ctl_proc.is_alive():
                 status = "controller_died"
                 break
+            dead_aux = next((name for name, (_, proc) in self.aux_procs.items() if not proc.is_alive()), None)
+            if dead_aux is not None:
+                status = f"node_died:{dead_aux}"
+                break
         node.stop()
 
-        # records and timing
+        # records, timing, and unified metric evaluation
         timing = node.configure({"timing": True}).get("timing", {}) if status == "ok" else {}
         odom = np.array(node.odom, dtype=float).reshape(-1, 14)
         cmd_rx = np.array(node.cmd_rx, dtype=float).reshape(-1, 2)
-        pushes = [{"at": float(p.get("at", 3.0)), "duration": float(p.get("duration", 0.2))} for p in find_pushes(params=params)]
+        pushes = [{"at": float(p.get("at", 3.0)), "duration": float(p.get("duration", 0.2)), "dir": str(p.get("dir", ""))} for p in find_pushes(params=params)]
 
-        # metrics and verdict
-        thresholds = {**cfg.get("thresholds", {}), "cmd_period": 1.0 / float(self.ctl["rate_hz"]) if self.ctl.get("rate_hz") else None}
-        m = metrics.evaluate(odom=odom, js=node.js, cmd_rx=cmd_rx, profile=profile, duration=duration, pushes=pushes, timing=timing, rtf_target=rtf, thresholds=thresholds)
-        m["status"] = status
-        m["rtf_used"] = rtf
-
-        # speed the simulator could reach : sim time of a frame over the time it takes
-        if timing.get("step_ms_p50"):
-            m["sim_rtf_max"] = 1000.0 / self.frame_rate / float(timing["step_ms_p50"])
-        m["pass"] = bool(metrics.is_passed(m=m, rule=cfg.get("pass", {}))) and status == "ok"
-        m["fail_reason"] = "" if m["pass"] else metrics.failure_reason(m=m, rule=cfg.get("pass", {})) or "other"
+        m, ctx = metrics.evaluate_trial(
+            odom=odom,
+            js=node.js,
+            cmd_rx=cmd_rx,
+            profile=profile,
+            duration=duration,
+            pushes=pushes,
+            timing=timing,
+            rtf=rtf,
+            thresholds=thresholds,
+            rule=cfg.get("pass", {}),
+            status=status,
+            frame_rate=self.frame_rate,
+            surface=self.surface,
+            js_names=node.js_names,
+            drive_specs=self.drive_specs,
+        )
         m["wall_s"] = time.monotonic() - wall0
         m["clock_jumps"] = node.clock_jumped_back
 
-        # trace, for 'reanalyze'
-        meta = {"profile": profile, "pushes": pushes, "timing": timing, "rtf": rtf, "duration": duration}
-        (self.out / "traces" / self.ctl["name"]).mkdir(parents=True, exist_ok=True)
-        joints = len(node.cmd_u[0][1]) if node.cmd_u else 0
-        np.savez_compressed(
-            self.out / "traces" / self.ctl["name"] / f"{t['id']}.npz",
-            odom=odom,
-            cmd_rx=cmd_rx,
-            cmd_tx=np.array(node.cmd_tx),
-            cmd_u=_stack(rows=node.cmd_u, joints=joints),
-            js_u=_stack(rows=node.js, joints=joints),
-            meta=json.dumps({**meta, "joints": joints}),
+        # One merged time-series CSV.gz per trial under scenarios/<suite>__<scenario>/<controller>__s<seed>.csv.gz
+        ctl_name = str(self.ctl["name"])
+        scen_key = str(t.get("scenario_key") or f"{t.get('suite', 'suite')}__{t.get('scenario', t['name'])}")
+        trace_rel = f"{t['dir']}/{ctl_name}__s{seed}.csv.gz"
+        meta_rel = f"meta/trials/{scen_key}__{ctl_name}__s{seed}.json"
+        rel_scene = str(self.scene_cfg.relative_to(self.out)) if self.scene_cfg.is_relative_to(self.out) else str(self.scene_cfg)
+        cmd_timing_keys = ("cmd_rate_hz", "cmd_gap_max", "cmd_gap_p99", "cmd_age_p50", "cmd_age_p99", "cmd_missed", "cmd_missed_frac", "cmd_rate_ratio")
+        cmd_timing_saved = {k: m[k] for k in cmd_timing_keys if k in m}
+
+        write_trial_trace(
+            trace_path=self.out / trace_rel,
+            meta_path=self.out / meta_rel,
+            ctx=ctx,
+            js=node.js,
+            js_names=node.js_names,
+            cmd_u=node.cmd_u,
+            cmd_names=node.cmd_names,
+            cmd_timing=cmd_timing_saved,
+            pushes=pushes,
+            timing=timing,
+            rtf=rtf,
+            duration=duration,
+            frame_rate=self.frame_rate,
+            profile=profile,
+            scene_cfg=rel_scene,
+            drive_specs=self.drive_specs,
         )
+        m["trace_file"] = trace_rel
+        m["meta_file"] = meta_rel
 
         return m
 
     def close(self) -> None:
         """
-        Stops the controller and the simulator.
+        Stops the controller, auxiliary nodes, and the simulator.
         """
-        if self.ctl_proc is not None:
-            self.ctl_proc.stop()
+        self._stop_stack()
         self.sim.stop()
 
     def _stand(self) -> dict[str, Any]:
@@ -200,30 +239,106 @@ class Session:
                 raise TimeoutError("warm-up did not end")
             time.sleep(0.02)
 
-    def _start_controller(self) -> None:
+    def _wait_post_warmup_clock(self, timeout: float = 5.0) -> None:
         """
-        Starts the controller and waits for its first commands.
+        Waits until the simulator publishes at least one post-warmup /clock tick on the restarted timeline.
         """
-        node = self.node
+        t0 = time.monotonic()
+        while not (0.0 < self.node.clock < 0.5):
+            if time.monotonic() - t0 > timeout:
+                raise TimeoutError("post-warmup clock did not reset")
+            time.sleep(0.002)
+
+    def _call_reset_services(self) -> None:
+        """
+        Calls any optional reset trigger services configured on the controller stack.
+        """
+        for srv in self.ctl.get("reset_services", []):
+            self.node.call_trigger(service=str(srv))
+
+    def _proc_env(self, seed: int) -> dict[str, str]:
+        """
+        Returns the process environment with SEED, OUT, and NAMESPACE populated for command expansion.
+        """
+        return {**self.env, "SEED": str(seed), "OUT": str(self.out), "NAMESPACE": self.namespace}
+
+    def _expand_cmd(self, raw_cmd: list[str], env: dict[str, str]) -> list[str]:
+        """
+        Expands environment variables (including ${SEED}, ${OUT}, ${NAMESPACE}) and applies robot namespace remapping.
+        """
+        return _with_namespace([expand_environment(text=str(c), env=env) for c in raw_cmd], self.namespace)
+
+    def _stop_stack(self) -> None:
+        """
+        Stops the controller and all auxiliary stack processes.
+        """
         if self.ctl_proc is not None:
             self.ctl_proc.stop()
+            self.ctl_proc = None
+        for _, proc in self.aux_procs.values():
+            proc.stop()
+        self.aux_procs.clear()
 
-        # process
-        cmd = [expand_environment(c) for c in self.ctl["launch"]["cmd"]]
-        self.ctl_proc = Process(cmd, self.out / "logs" / f"{self.tag}_{self.ctl['name']}.log", self.env)
+    def _start_stack(self, seed: int) -> None:
+        """
+        Starts any auxiliary stack nodes and the main controller, then waits for first commands.
+        """
+        self._stop_stack()
+        env = self._proc_env(seed=seed)
 
-        # the robot stands while the controller starts
+        for spec in self.ctl.get("nodes", []):
+            name = str(spec["name"])
+            cmd = self._expand_cmd(raw_cmd=spec["cmd"], env=env)
+            self.aux_procs[name] = (spec, Process(cmd, self.out / "meta" / "logs" / f"{self.tag}_{self.ctl['name']}_{name}.log", env))
+
+        cmd = self._expand_cmd(raw_cmd=self.ctl["launch"]["cmd"], env=env)
+        self.ctl_proc = Process(cmd, self.out / "meta" / "logs" / f"{self.tag}_{self.ctl['name']}.log", env)
+        self._wait_for_commands()
+
+    def _reset_stack_processes(self, seed: int) -> None:
+        """
+        Restarts only the processes configured with reset='restart' (passing updated SEED).
+        """
+        default_reset = str(self.ctl.get("reset", "none"))
+        ctl_restart = default_reset == "restart"
+        aux_restarts = [name for name, (spec, _) in self.aux_procs.items() if str(spec.get("reset", default_reset)) == "restart"]
+        if not ctl_restart and not aux_restarts:
+            return
+
+        env = self._proc_env(seed=seed)
+        for name in aux_restarts:
+            spec, proc = self.aux_procs[name]
+            proc.stop()
+            cmd = self._expand_cmd(raw_cmd=spec["cmd"], env=env)
+            self.aux_procs[name] = (spec, Process(cmd, self.out / "meta" / "logs" / f"{self.tag}_{self.ctl['name']}_{name}.log", env))
+
+        if ctl_restart:
+            if self.ctl_proc is not None:
+                self.ctl_proc.stop()
+            cmd = self._expand_cmd(raw_cmd=self.ctl["launch"]["cmd"], env=env)
+            self.ctl_proc = Process(cmd, self.out / "meta" / "logs" / f"{self.tag}_{self.ctl['name']}.log", env)
+            self._wait_for_commands()
+
+    def _wait_for_commands(self) -> None:
+        """
+        Stands the robot while waiting for the controller stack to publish its initial commands.
+        """
+        node = self.node
         node.configure({"reset": True, "defaults": True})
         self._wait_warmup()
+        self._wait_post_warmup_clock()
+        self._call_reset_services()
         node.start(profile=self._stand(), duration=1.0e12)
 
-        # first commands
         t0 = time.monotonic()
-        while len(node.cmd_rx) < 50:
-            if not self.ctl_proc.is_alive():
+        while not (len(node.cmd_rx) >= 50 and node.clock >= 0.5):
+            if self.ctl_proc is not None and not self.ctl_proc.is_alive():
                 raise RuntimeError(f"controller exited, see {self.ctl_proc.log}")
+            dead_aux = next(((name, proc.log) for name, (_, proc) in self.aux_procs.items() if not proc.is_alive()), None)
+            if dead_aux is not None:
+                raise RuntimeError(f"stack node {dead_aux[0]!r} exited, see {dead_aux[1]}")
             if time.monotonic() - t0 > float(self.ctl.get("startup_timeout", 90.0)):
-                raise TimeoutError(f"controller published no commands, see {self.ctl_proc.log}")
+                raise TimeoutError(f"controller published no commands, see {self.ctl_proc.log if self.ctl_proc else 'logs'}")
             time.sleep(0.05)
         node.stop()
 
@@ -234,13 +349,13 @@ class Session:
         node = self.node
         period = 1.0 / float(self.ctl["rate_hz"]) if self.ctl.get("rate_hz") else None
         best = 1.0
-        self.calibration: list[dict[str, Any]] = []
+        self.calibration = []
 
         for k in candidates:
-
-            # the robot stands for 'probe' s of sim time at the factor
             node.configure({"reset": True, "defaults": True, "rtf": k})
             self._wait_warmup()
+            self._wait_post_warmup_clock()
+            self._call_reset_services()
             node.configure({"timing": True})
             node.start(profile=self._stand(), duration=1.0e12)
 
@@ -250,21 +365,18 @@ class Session:
                 time.sleep(0.02)
             node.stop()
 
-            # simulator : speed and late frames
             timing = node.configure({"timing": True}).get("timing", {})
             frames = max(float(timing.get("frames", 0)), 1.0)
             overrun_frac = timing.get("overruns", 0) / frames
 
-            # controller : share of missed cycles, and rate against the expected one
             cmd_rx = np.array(node.cmd_rx, dtype=float).reshape(-1, 2)
-            gaps = np.diff(cmd_rx[:, 0]) if len(cmd_rx) > 10 else np.array([1.0])
-            expected = period or float(np.median(gaps))
-            missed = float(np.mean(gaps > 1.5 * expected + 0.002))
-            ratio = (1.0 / float(np.median(gaps))) * expected if len(cmd_rx) > 10 else 0.0
+            ctl_stats = metrics.controller_timing(cmd_rx=cmd_rx, settle=0.0, t_end=float("inf"), period=period)
+            missed = float(ctl_stats.get("cmd_missed_frac", 1.0))
+            ratio = float(ctl_stats.get("cmd_rate_ratio", 0.0))
 
             ok = (
                 timing.get("rtf", 0.0) >= 0.97 * k
-                and overrun_frac < metrics.DEFAULTS["overrun_frac"]
+                and overrun_frac < 0.4 * metrics.DEFAULTS["overrun_frac"]
                 and missed < 0.01
                 and ratio >= 0.9
             )
