@@ -1,0 +1,27 @@
+/**/newtonian:
+
+  ros__parameters:
+
+    solver:
+      mujoco:
+        nconmax: 850
+
+    environments:
+      ground:
+        type: "terrain"
+        kind: "stairs"
+        start: 1.0
+        step_height: 0.08
+        step_length: 0.35
+        steps: 5
+        down: true
+        platform: 3.0
+        clear: 0.6
+        seed: 42
+        size_x: 16.0
+        size_y: 8.0
+        resolution: 0.04
+        mu: 1.0
+        natural: true
+        slope_dirt: 12.0
+        slope_rock: 24.0

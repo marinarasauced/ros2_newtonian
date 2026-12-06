@@ -46,6 +46,9 @@ class _Base(Sensor):
         self.com = to_numpy(arr=sim.model.body_com)[self.body].astype(np.float64)
         self.pose_std = p.get_float(key="pose_noise_std", default=0.0, at_least=0.0)
         self.twist_std = p.get_float(key="twist_noise_std", default=0.0, at_least=0.0)
+        self.drift_std = p.get_float(key="pose_drift_std", default=0.0, at_least=0.0)
+        self.drift = np.zeros(3)
+        self._drift_time: float | None = None
 
     def _odometry(self, stamp: Time, data: _Data) -> Odometry:
         """
@@ -89,6 +92,15 @@ class SensorOdometry(_Base):
     Odometry from the true body state with Gaussian noise.
     """
 
+    def reset(self) -> None:
+        """
+        Clears the drift.
+        """
+        super().reset()
+
+        self.drift = np.zeros(3)
+        self._drift_time = None
+
     def to_msg(self, stamp: Time) -> Odometry:
         """
         Returns the last odometry message.
@@ -104,8 +116,11 @@ class SensorOdometry(_Base):
         qd = to_numpy(arr=sim.state.body_qd)[self.body].astype(np.float64)
         v_com, w = qd[:3], qd[3:]
         v_origin = v_com + np.cross(a=w, b=-quat_rotate(quat=q, vec=self.com))
+        if self._drift_time is not None and sim.sim_time > self._drift_time:
+            self.drift += noise(sim=sim, std=self.drift_std * np.sqrt(sim.sim_time - self._drift_time), shape=3)
+        self._drift_time = sim.sim_time
         pose = X.copy()
-        pose[:3] += noise(sim=sim, std=self.pose_std, shape=3)
+        pose[:3] += self.drift + noise(sim=sim, std=self.pose_std, shape=3)
         self.data = _Data(
             pose=pose,
             v=quat_rotate_inv(quat=q, vec=v_origin+noise(sim=sim, std=self.twist_std, shape=3)),

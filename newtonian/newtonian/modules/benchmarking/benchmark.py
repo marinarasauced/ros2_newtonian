@@ -73,9 +73,10 @@ class NewtonianBenchmarker:
         self._wrench = wp.zeros(_SLOTS, dtype=wp.spatial_vector, device=sim.device)
         self._active: tuple = ()
 
-        # values of the model before the first change
+        # values of the model and plugins before the first change
         self._mu0: np.ndarray | None = None
         self._mass0: tuple[float, np.ndarray, float, np.ndarray] | None = None
+        self._plugin0: dict[int, tuple[float, float, float]] = {}
 
         # start state that waits for the end of the warm-up
         self._pending_state: dict[str, Any] | None = None
@@ -171,6 +172,12 @@ class NewtonianBenchmarker:
                     raise ValueError(f"no {section[:-1]} named {name!r}")
 
                 for plugin in targets:
+                    pid = id(plugin)
+                    if pid not in self._plugin0:
+                        self._plugin0[pid] = tuple(float(getattr(plugin, k, 0.0)) for k in _PLUGIN_KEYS)
+                    base_lat = self._plugin0[pid][0]
+                    if "latency_add" in values:
+                        setattr(plugin, "latency", max(0.0, base_lat + float(values["latency_add"])))
                     for key in _PLUGIN_KEYS:
                         if key in values:
                             setattr(plugin, key, float(values[key]))
@@ -212,9 +219,11 @@ class NewtonianBenchmarker:
             self.set_payload(mass=0.0)
 
         for plugin in (*self.sim.inputs, *self.sim.sensors):
-            for key in _PLUGIN_KEYS:
-                if hasattr(plugin, key):
-                    setattr(plugin, key, 0.0)
+            saved = self._plugin0.get(id(plugin))
+            if saved is not None:
+                for key, val in zip(_PLUGIN_KEYS, saved):
+                    if hasattr(plugin, key):
+                        setattr(plugin, key, val)
 
     def set_friction(self, mu: float) -> None:
         """

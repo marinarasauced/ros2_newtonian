@@ -23,7 +23,7 @@ newtonian:
     inputs: {...}         # named entries
 ```
 
-`config/racecar.yaml` is a full example.
+`config/racecar.yaml`, `config/unitree_go1.yaml`, and `config/unitree_go2.yaml` are full examples.
 
 **Named entries.** Each entry in `environments`, `robots`, `sensors`, and `inputs` has a name and a `type`:
 
@@ -77,6 +77,7 @@ sensors.imu.qos expected one of ['default', 'sensor_data'] but got 'fast'
 | `cuda_graph` | `true` | capture one frame as a CUDA graph (CUDA only) |
 | `gravity` | `-9.81` | m/s², along z |
 | `seed` | `42` | seed for sensor noise |
+| `warmup_steps` | `0` | silent settling frames run on build and reset before publishing |
 
 The physics time step is `1 / (frame_rate × substeps)`.
 
@@ -127,6 +128,15 @@ More than one environment is allowed.
 |---|---|
 | `groundplane` | `height` (m, default `0.0`) |
 | `track` | `map`: a ROS `map_server` YAML file; `wall_height` (m, default `0.3`) |
+| `terrain` | `kind`: `flat`, `slope`, `smooth`, `stairs`; `size_x` (20 m), `size_y` (10 m), `resolution` (0.05 m), `clear` (0.6 m flat start radius), `natural` (`false`, shaded visual mesh). Presets live in `config/terrains/{flat,slope,smooth,stairs}.yaml` |
+
+**`terrain` kind keys:**
+
+| `kind` | Keys (default) |
+|---|---|
+| `smooth` | `amplitude` (0.08 m), `wavelength` (0.8 m), `octaves` (3), `persistence` (0.5), `seed` (42), `blend` (0.5 m), `ramps` (`[x_start, x_end, angle_deg, ...]`) |
+| `slope` | `start` (1.0 m), `angle` (15.0°), `length` (3.5 m), `down` (`true`), `platform` (3.0 m) |
+| `stairs` | `start` (1.0 m), `step_height` (0.08 m) or `step_heights`, `step_length` (0.35 m), `steps` (5), `down` (`true`), `platform` (3.0 m) |
 
 All types also accept:
 
@@ -203,6 +213,7 @@ drives:
 | `qos_depth` | `10` | history depth for `default` |
 | `frame_id` | see below | header frame |
 | `robot` | the only robot | robot name |
+| `latency`, `jitter`, `drop` | `0.0` | sim-time delay (s), uniform ±jitter (s), and drop probability (`[0, 1]`) |
 
 A sensor updates once per frame at most. A `rate` above `sim.frame_rate` has the same result as `0`.
 
@@ -254,6 +265,7 @@ Noise is Gaussian with the given standard deviation. `sim.seed` sets the noise s
 | `qos_depth` | `10` | history depth |
 | `robot` | the only robot | robot name |
 | `timeout` | per type | s; see the types below. `0` keeps the last command |
+| `latency`, `jitter`, `drop` | `0.0` | sim-time delay (s), uniform ±jitter (s), and drop probability (`[0, 1]`) |
 
 The first message on a `racecar` or `jointcommand` input turns on the [lazy drives](#robots) of its robot. A `markers` input does not.
 
@@ -262,7 +274,7 @@ The first message on a `racecar` or `jointcommand` input turns on the [lazy driv
 | Type | Message | Description |
 |---|---|---|
 | `racecar` | `geometry_msgs/Twist` | Ackermann steering. `linear.x` is speed (m/s), `angular.z` is yaw rate (rad/s). Default `timeout` 0.5 s; after the timeout, the car stops at `max_decel` and the steering goes to 0 |
-| `jointcommand` | `newtonian_msgs/JointCommand` | joint targets and gains by name. `position` and `velocity` set the drive targets; `effort` sets a feed-forward force, which is 0 when it is missing or NaN. `kp` and `kd` set the gains `ke` and `kd` of the drive. Missing or NaN targets and gains, and unknown names, are ignored. Default `timeout` 0; the targets and gains stay after a timeout |
+| `jointcommand` | `newtonian_msgs/CommandJoints` | joint targets and gains by name. `position` and `velocity` set the drive targets; `effort` sets a feed-forward force, which is 0 when it is missing or NaN. `kp` and `kd` set the gains `ke` and `kd` of the drive. Missing or NaN targets and gains, and unknown names, are ignored. Default `timeout` 0; the targets and gains stay after a timeout |
 | `markers` | `visualization_msgs/MarkerArray` | draws the `LINE_LIST` and `LINE_STRIP` markers in the viewer, for example the rollouts of a planner. It does not command the robot. Default `timeout` 0.5 s of simulation time; with no new message for this time, the lines are hidden |
 
 **`racecar` keys:**

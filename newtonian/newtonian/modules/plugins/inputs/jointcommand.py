@@ -10,7 +10,7 @@ import math
 import newton
 import numpy as np
 
-from newtonian_msgs.msg import JointCommand
+from newtonian_msgs.msg import CommandJoints
 
 from newtonian.modules.arrays import require, to_numpy
 from newtonian.modules.params import Parameters
@@ -36,9 +36,9 @@ class _Command:
 
 class _Base(Input):
     """
-    Joint targets and gains from 'JointCommand' messages.
+    Joint targets and gains from 'CommandJoints' messages.
     """
-    msg_type = JointCommand
+    msg_type = CommandJoints
 
     def __init__(self, name: str, p: Parameters) -> None:
         """
@@ -64,7 +64,7 @@ class _Base(Input):
         self._initial = self._read_gains(sim=sim)
         self._gains = None
 
-    def _command(self, msg: JointCommand) -> _Command:
+    def _command(self, msg: CommandJoints) -> _Command:
         """
         Returns the values of 'msg', with missing and NaN values as 'None', and negative gains as 'None'.
         """
@@ -116,10 +116,10 @@ class _Base(Input):
         """
         Writes 'changes' (gains by index) to the model, and notifies the solver.
         """
-        for col, arr in enumerate((require(arr=sim.model.joint_target_ke), require(arr=sim.model.joint_target_kd))):
+        for column, arr in enumerate((require(arr=sim.model.joint_target_ke), require(arr=sim.model.joint_target_kd))):
             values = arr.numpy()
             for qd_idx, gains in changes.items():
-                values[qd_idx] = gains[col]
+                values[qd_idx] = gains[column]
             arr.assign(values)
         sim.solver.notify_model_changed(newton.ModelFlags.JOINT_DOF_PROPERTIES)
         if self._gains is not None:
@@ -146,9 +146,9 @@ class InputJointCommand(_Base):
         """
         super().__init__(name=name, p=p)
 
-        self._handled: JointCommand | None = None
+        self._handled: CommandJoints | None = None
 
-    def handle(self, sim: NewtonianSimulator, msg: JointCommand) -> None:
+    def handle(self, sim: NewtonianSimulator, msg: CommandJoints) -> None:
         """
         Writes each message once. The lazy drives turn on first, so the gains of the message replace those of the yaml.
         """

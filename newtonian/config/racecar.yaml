@@ -1,4 +1,4 @@
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -48,16 +48,16 @@ newtonian:
           wheels: {shapes: "*_wheel_geom_*", color: [0.08, 0.07, 0.08]}
 
     sensors:                            # name of sensor (also the default topic); rate in Hz
-      imu: {type: "imu", site: "imu", rate: 200.0, topic: "/racecar/sensors/imu"}
-      scan: {type: "lidar", site: "laser", rate: 40.0, topic: "/racecar/sensors/laserscan"}
-      odom: {type: "odometry", child_frame_id: "base_link", rate: 45.0, topic: "/racecar/sensors/odometry"}
-      joint_states: {type: "jointstate", rate: 45.0, topic: "/racecar/sensors/jointstate"}
+      imu: {type: "imu", site: "imu", rate: 200.0, topic: "imu"}
+      scan: {type: "lidar", site: "laser", rate: 40.0, topic: "laserscan"}
+      odom: {type: "odometry", child_frame_id: "base_link", rate: 45.0, topic: "odometry"}
+      joint_states: {type: "jointstate", rate: 45.0, topic: "joint_states"}
 
     inputs:
       
       racecar:                          # name of input (in case of multiple)
         type: "racecar"
-        topic: "/racecar/control"
+        topic: "control"
         wheel_radius: 0.05              # m
         wheelbase: 0.33                 # m
         max_speed: 8.0                  # m/s

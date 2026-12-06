@@ -1,5 +1,4 @@
-# Unitree Go1, from MuJoCo Menagerie. Launch with: ros2 launch newtonian sim.launch.py config:=go1
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -45,13 +44,13 @@ newtonian:
           "*_calf_joint": -1.8
 
     sensors:
-      imu: {type: "imu", site: "imu", rate: 100.0, topic: "/go1/sensors/imu"}
-      odom: {type: "odometry", child_frame_id: "base_link", rate: 100.0, topic: "/go1/sensors/odometry"}
-      joint_states: {type: "jointstate", rate: 100.0, topic: "/go1/sensors/jointstate"}
-      feet: {type: "contact_scalar", shapes: ["FR", "FL", "RR", "RL"], rate: 100.0, topic: "/go2/sensors/contacts"}
+      imu: {type: "imu", site: "imu", rate: 100.0, topic: "imu"}
+      odom: {type: "odometry", child_frame_id: "base_link", rate: 100.0, topic: "odometry"}
+      joint_states: {type: "jointstate", rate: 100.0, topic: "joint_states"}
+      feet: {type: "contact_scalar", shapes: ["FR", "FL", "RR", "RL"], rate: 100.0, topic: "contacts"}
 
     inputs:
 
       joint_targets:
         type: "jointcommand"
-        topic: "/go1/control"
+        topic: "joint_command"

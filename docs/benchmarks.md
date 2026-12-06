@@ -7,138 +7,197 @@
 - [`axes`](#axes)
 - [`suites`](#suites)
 - [Thresholds and pass rule](#thresholds-and-pass-rule)
+- [Outputs and resuming](#outputs-and-resuming)
 - [Example controller](#example-controller)
 
 ## File structure
 
-The config file `config/benchmarks.yaml` of `newtonian_benchmarks` is a parameter file for the node `benchmark`. It holds a whole run : the robot with its simulator scene, the controller, the factors to vary, and the suites that cross them.
+The config file `config/benchmarks.yaml` of `newtonian_benchmarks` is a parameter file for the node `benchmark`. It holds a whole run : the robot with its simulator scene, the controllers, the factors to vary, and the suites that cross them.
 
 ```yaml
-benchmark:
+/**/benchmark:
   ros__parameters:
-    rtf: 1.0              # speed of the run
-    trial: {...}          # defaults of every trial
-    seeds: [0, 1]
-    robot: {...}          # everything that depends on the robot
-    limits: {...}         # envelope of the commands
-    controllers: [...]    # the controllers under test
-    axes: {...}           # library of factors
-    suites: {...}         # suites that cross the factors
+    rtf: auto                    # real-time factor ('auto' or positive number)
+    video: auto                  # 'auto' (failures + 1 rep), 'all', or 'none'
+    plot: true                   # generate plots automatically after the run
+    reference_controller: ""     # optional baseline name for delta columns in summary.csv
+    trial: {...}                 # defaults of every trial
+    seeds: [42, 43, 44, 45, 46]
+    robot: {...}                 # robot scene, namespace, topics, thresholds, pass rule
+    limits: {...}                # command velocity envelope
+    controllers: [...]           # controllers (and optional auxiliary stacks) under test
+    axes: {...}                  # library of factors
+    suites: {...}                # suites that cross the factors
 ```
 
-Run it with `ros2 run newtonian_benchmarks bench --out <folder>`. `--config <name or path>` selects another file, `--only a,b` runs some suites, `--only-controller a,b` runs some controllers, `--limit N` runs the first N trials, and `--domain` sets the ROS domain (default 60).
+Run it via `ros2 launch` or `ros2 run`:
 
-The sweep part (`trial`, `axes`, `suites`) does not name a robot, a scene, or a topic. Velocities are fractions of the limits of the controller, pushes are multiples of the body weight, and terrain sizes are multiples of the standing height of the robot. The same sweep runs for another robot or controller by changing the blocks `robot` and `controllers`.
+```zsh
+ros2 launch newtonian_benchmarks bench.launch.py only:=smoke video:=true plot:=true
+ros2 launch newtonian_benchmarks plot.launch.py dirs:=results
+```
+
+Or directly via CLI (`ros2 run newtonian_benchmarks bench [--out results]`):
+
+| Flag | Description |
+|---|---|
+| `--config <name\|uri\|path>` | config file in `config/`, `package://` URI, or path (default `benchmarks`) |
+| `--only a,b` | run only the listed suites |
+| `--only-controller a,b` | run only the listed controllers |
+| `--seeds 42,43,44` | override suite seeds from the command line |
+| `--terrain flat,smooth,stairs` | override the `terrain` axis with terrain presets from the command line |
+| `--resume` | resume an interrupted run in `--out` (accepts a timestamped run dir, `results/latest`, or root `results`; verifies `config_hash` including external config YAMLs) |
+| `--limit N` | run only the first `N` trials |
+| `--rtf F\|auto` | override real-time factor (`auto` or positive float) |
+| `--domain D` | ROS 2 domain ID (default `60`) |
+| `--reanalyze` | recompute metrics, `trials.csv`, and `summary.csv` from saved trial CSVs in `--out` |
+| `--video` / `--no-video` | enable (`auto`) or disable (`none`) tiled MP4 rendering (launch arg `video:=true\|false`) |
+| `--video-mode auto\|all\|none` | explicit video selection policy (`auto` = failing seeds + 1 rep per scenario; launch arg `video_mode:=...`) |
+| `--plot` / `--no-plot` | enable or disable generating plots automatically after the run (launch arg `plot:=true\|false`) |
+
+Offline plotting (no ROS required, auto-resolves `results/latest`, supports comparing multiple results folders):
+
+```zsh
+ros2 run newtonian_benchmarks plot <results> [<results2> ...] [--kinds overview,survival,envelope,compare,health] [--scenario <name>] [--seed <N>] [--controller <name>] [--format png|pdf|svg]
+```
+
+Additional on-demand `--kinds` values: `failures` (standalone failure-mode bar chart) and `video` (render `compare_s<seed>.mp4` offline from saved traces).
+
+The sweep part (`trial`, `axes`, `suites`) does not name a robot, a scene, or a topic. Velocities are fractions of the command limits, pushes are multiples of body weight, and terrain keys ending in `_rel` are multiples of nominal standing height.
 
 ## `rtf`, `trial`, `seeds`
 
 | Key | Description |
 |---|---|
-| `rtf` | real-time factor of the run. `1.0` is real time. `auto` finds the highest factor at which the simulator and the controller keep up, among `rtf_candidates` (default `[1.0, 1.25, 1.5, 2.0, 3.0, 4.0]`) |
-| `trial` | defaults of every trial. `duration` (s of sim time), `settle` (s of standing before the command), `profile` (`step`, `ramp`, `sine`, `stop_and_go`), and the keys of the profile : `ramp` (s), `freq` (Hz), `go` (s). `height` comes from the robot |
-| `seeds` | one trial for each point and seed. The seed sets the random generator of the simulator (jitter, drop, sensor noise) |
+| `rtf` | real-time factor of the run. `1.0` is real time. `auto` finds the highest factor at which simulator and controller keep up, among `rtf_candidates` (default `[1.0, 1.25, 1.5, 2.0, 3.0, 4.0]`) |
+| `trial` | defaults of every trial : `duration` (s of sim time), `settle` (s of standing before the command), `profile` (`step`, `ramp`, `sine`, `stop_and_go`), profile keys (`ramp`, `freq`, `go`), and optional `yaw_hold` (`true`/`false`, active only when `wz == 0`). `height` comes from `robot` |
+| `seeds` | one trial for each sweep point and seed. Sets the simulator RNG seed (sensor noise, jitter, drop), `${SEED}` for restarted processes, and any terrain with `seed: "trial"` |
+| `latency_mode` | `"add"` (default, adds `sensor_latency` / `cmd_latency` on top of each sensor's configured baseline latency) or `"set"` (replaces baseline latency) |
 
 ## `robot`
 
 | Key | Description |
 |---|---|
 | `name` | name of the robot |
-| `height` | nominal base height in m. Default command height, and the unit of the terrain keys that end in `_rel` |
-| `topics` | `ground_truth` (odometry without noise, read by the benchmark only), `joint_state`, `joint_command` |
-| `defaults` | `thresholds` and `pass` of the suites. A suite can replace single keys |
-| `scene` | the simulator parameters : a newtonian parameter file without its `newtonian: ros__parameters:` wrapper, or a string with the path of such a file |
+| `namespace` | optional ROS 2 namespace (e.g. `unitree_go2`, or `""` for root) applied via `-r __ns:=/<namespace>` to the simulator, benchmark node, and controller stack so all relative topics resolve cleanly |
+| `height` | nominal base height in m (default command height and unit of `*_rel` terrain keys) |
+| `topics` | `ground_truth` (noise-free odometry read by the benchmark only), `joint_state`, `joint_command` |
+| `defaults` | `thresholds` and `pass` of the suites ; suites can override individual keys |
+| `scene` | either a path / `package://` URI to a `newtonian` YAML, `{base: "package://newtonian/config/unitree_go2.yaml", overrides: {...}}` (deep-merged), or an inline parameter tree |
 
-The scene needs a sensor that publishes the ground-truth topic, and drives that are not lazy, so that the robot stands at the start of each trial. The mass of the robot is read from the simulator.
+The benchmark scene typically overrides `sim.viewer: "none"`, `sim.viewer_thread: false`, `drives.*.lazy: false`, and adds a clean `ground_truth` odometry sensor.
 
 ## `limits` and `controllers`
 
-`limits` is the claimed envelope `vx`, `vy`, `wz` as [min, max]. The axes `frac_of` and `from_limits` use it. It belongs to the run, not to a controller, so every controller gets the same commands and the same trial ids. Without `limits`, the limits of the first controller are used.
-
-`controllers` is a list. Each entry is one controller, and the run does every trial with each of them in turn, with one simulator for all of them in a scene. A file can also have one `controller:` block instead of the list. The names must be different.
+`limits` is the claimed envelope `vx`, `vy`, `wz` as `[min, max]`. `controllers` is a list of controller stacks under test (or a single `controller:` block).
 
 | Key | Description |
 |---|---|
-| `name` | name of the controller. Folder of its traces, and column `controller` of the results |
-| `command.topic` | where the benchmark publishes `newtonian_msgs/BaseCommand` (vx and vy in the heading frame, yaw rate, height) |
-| `launch.cmd` | command line of the controller. `${VAR}` is expanded from the environment |
-| `rate_hz` | expected rate of the joint commands. Fewer commands count as missed cycles |
-| `reset` | `none` (the controller keeps running when the simulator resets) or `restart` (new process for each trial) |
-| `startup_timeout` | s until the first joint command (default 90) |
-
-The controller :
-
-1. subscribes to the sensor topics of the scene and to the base command ;
-2. publishes `newtonian_msgs/JointCommand` on the joint command topic ;
-3. uses sim time (`use_sim_time:=true`), never the wall clock ;
-4. survives a reset of the simulator, where the clock goes back to 0.
-
-The config file of the package has one controller, the example of the package (see [Example controller](#example-controller)), so it runs with nothing else installed.
-
-With more than one controller, the run writes `report_<name>.md` for each of them and `compare.md` with the controllers side by side. `bench --compare <folder> <folder> ... --out <folder>` does the same for runs made apart ; the runs must use the same config except for the controllers. With `rtf: auto`, the factor is found for each controller.
+| `name` | controller name (`controller` column of `trials.csv` and `summary.csv`) |
+| `command.topic` | where the benchmark publishes `newtonian_msgs/CommandBase` |
+| `launch.cmd` | main controller command line (`${VAR}`, `${SEED}`, and `${OUT}` are expanded) |
+| `nodes` | optional list of auxiliary stack processes (`{name, cmd, reset?}`), e.g. odometry or terrain estimators, each logged to its own file and health-checked during trials |
+| `reset` | `"none"` (default ; keep running across simulator resets) or `"restart"` (restart process before each trial, passing the trial's `${SEED}`) |
+| `reset_services` | optional list of `std_srvs/Trigger` services called on trial reset (e.g. `["odometry/reset"]`) so estimators reset cleanly without process restarts |
+| `rate_hz` | expected rate of `CommandJoints` |
+| `startup_timeout` | s until initial joint commands arrive (default `90`) |
 
 ## `axes`
 
-`axes` is a library of factors. Each entry is a list of values, or one of these forms :
-
-| Form | Values |
-|---|---|
-| `{from_limits: vx, n: 5, scale: 1.0}` | `n` values over the limits of the controller, times `scale` |
-| `{frac_of: vx, values: [0.3, 0.6]}` | fractions of the upper limit of the controller |
+`axes` is a library of factors. Each entry is a list of values, `{from_limits: vx, n: 5, scale: 1.0}`, or `{frac_of: vx, values: [0.3, 0.6]}`.
 
 | Axis | Values |
 |---|---|
-| `vx`, `vy`, `wz`, `height` | command |
+| `vx`, `vy`, `wz`, `height`, `yaw_hold` | command parameters (`yaw_hold` captures heading at the end of `settle` when `wz == 0`) |
 | `profile` | `step`, `ramp`, `sine`, `stop_and_go` |
-| `terrain` | `flat` or `{kind: noise\|slope\|stairs\|step, ...}`. Keys that end in `_rel` (`amplitude_rel`, `step_height_rel`) are multiples of the nominal height of the robot |
+| `terrain` | `"flat"`, a preset name (`"smooth"`, `"slope"`, `"stairs"` from `newtonian/config/terrains/`), `{preset: "smooth", amplitude: 0.45, seed: 42}`, or a raw `{kind: flat\|slope\|smooth\|stairs, ...}` dict. Keys ending in `_rel` scale by `robot.height`. Setting `seed: "trial"` couples terrain generation to each trial seed (note : each unique terrain seed builds its own simulator scene). Non-flat terrains replace `groundplane` and ensure `solver.mujoco.nconmax >= 850` |
 | `friction` | friction coefficient of all shapes |
-| `payload`, `payload_frac` | kg added to the base, or fraction of the mass of the robot |
-| `push` | `none` or `{dir: ±x\|±y\|±z\|rx\|ry\|rz, force_bw: multiples of the body weight, duration: s, at: s after the settle time}`. `force` (N or N·m) replaces `force_bw`. A list gives several pushes. For a rotation, `force_bw` is multiplied by the nominal height |
-| `cmd_latency`, `sensor_latency` | s, in sim time |
-| `jitter`, `drop` | uniform jitter (±s) and loss probability of commands and sensors |
-| `start` | start state : `xyz`, `rpy` (offsets), `v`, `w`, `joint_std`, `joint_q` |
+| `payload`, `payload_frac` | kg added to the base, or fraction of robot mass |
+| `push` | `"none"` or `{dir: ±x\|±y\|±z\|rx\|ry\|rz, force_body_weight\|force, duration, at}` (or a list of pushes) |
+| `cmd_latency`, `sensor_latency` | s, in sim time (additive over baseline sensor latency by default) |
+| `jitter`, `drop` | uniform jitter (±s) and drop probability of commands and sensors |
+| `start` | start state offsets : `xyz`, `rpy`, `v`, `w`, `joint_std`, `joint_q` |
 | `rtf` | real-time factor of the trial |
 
 ## `suites`
 
-Each suite crosses the axes it lists in `cross`, and every combination is a trial for each seed. An item of `cross` is the name of an axis, or `{name: values}` to use other values in that suite. `axes` of a suite adds more axes.
+Each suite crosses the axes it lists in `cross`, and every combination is a trial for each seed.
 
 | Key | Description |
 |---|---|
 | `cross` | axes to cross |
-| `sampling` | `grid` (default, the full product), `random` (`samples` different points, `sampling_seed`), or `ablation` (one axis at a time around the first value of each) |
-| `trial`, `thresholds`, `pass`, `fixed`, `sim` | merged key by key over the top-level defaults. `fixed` sets values that are not varied |
+| `sampling` | `grid` (default), `random` (`samples`, `sampling_seed`), or `ablation` |
+| `trial`, `thresholds`, `pass`, `fixed`, `sim` | merged key by key over top-level defaults |
 | `seeds` and any other key | replace the default |
-
-Suites that need the same terrain share one simulator run. The file of the package has 9 suites : `smoke` (4 trials), `velocity`, `speed_on_terrain`, `terrain_friction_speed`, `push_on_terrain`, `push_on_friction`, `latency`, `payload`, and `everything_random`. With 2 seeds it is 1140 trials, several hours. Use `--only`.
 
 ## Thresholds and pass rule
 
-`thresholds` set the limits of the metrics. `pass` is the rule of a trial : no fall, every `max_<metric>` respected, and `require_recovery: 1` for the pushes.
+Height and roll/pitch metrics are evaluated **relative to the local terrain surface** (`height_rel = z - ground_z(x, y)`, and roll/pitch against a footprint-smoothed local surface normal), while `fall_tilt` checks world vertical tilt.
+
+**Thresholds (`robot.defaults.thresholds`):**
 
 | Threshold | Default | Description |
 |---|---|---|
-| `fall_tilt` | 1.0 rad | tilt of the base that counts as a fall |
-| `fall_height` | 0.10 m | base height that counts as a fall |
-| `rp_limit` | 0.35 rad | roll and pitch limit of the exceedance count |
-| `transient` | 1.0 s | start of the profile that the steady-state errors skip |
-| `recover_tilt`, `recover_vel`, `recover_wz` | 0.10 rad, 0.15 m/s, 0.30 rad/s | margins above the values before a push |
-| `recover_smooth`, `recover_hold`, `recover_window` | 0.3 s, 0.5 s, 4.0 s | smoothing, hold time, and search time after a push |
-| `overrun_frac` | 0.10 | share of late frames that the real-time check allows |
-| `gap_limit` | 0.1 s | longest pause of the controller commands that the real-time check allows |
+| `fall_tilt` | `1.0` rad | world-vertical tilt that counts as a fall |
+| `fall_height` | `0.10` m | height above local terrain below which a collapse counts as a fall |
+| `rp_limit` | `0.35` rad | terrain-relative roll and pitch limit for `rp_exceed_frac` |
+| `transient` | `1.0` s | initial window excluded from steady-state metrics |
+| `gait_window` | `0.45` s | moving-average window (~1 gait cycle) for smoothed speed and `vx_osc` |
+| `stall_ratio`, `stall_duration` | `0.40`, `1.5` s | smoothed speed ratio below `stall_ratio` for `stall_duration` flags a stall |
+| `saturation_level` | `0.98` | fraction of joint `effort_limit` counted as torque saturation |
+| `warn_speed_ratio_low`, `warn_speed_ratio_high` | `0.90`, `1.15` | non-fatal speed-ratio warning band |
+| `warn_saturation_frac` | `0.10` | non-fatal torque-saturation warning threshold |
+| `warn_overrun_ratio` | `0.70` | fraction of `overrun_frac` that triggers a health warning band |
+| `recover_tilt`, `recover_vel`, `recover_wz` | `0.10` rad, `0.15` m/s, `0.30` rad/s | recovery margins above pre-push baseline |
+| `recover_smooth`, `recover_hold`, `recover_window` | `0.3` s, `0.5` s, `4.0` s | smoothing, hold, and search windows after a push |
+| `overrun_frac` | `0.10` | maximum allowed late-frame share for `rt_ok` |
+| `gap_limit` | `0.10` s | maximum allowed pause between joint commands for `rt_ok` |
+
+**Pass criteria (`robot.defaults.pass`, overridable per suite):**
+
+| Key | Description |
+|---|---|
+| `min_speed_ratio`, `max_speed_ratio` | allowed steady-state speed ratio on locomotion trials |
+| `max_heading_err`, `max_drift` | maximum heading error (rad) and lateral drift (m) on straight locomotion trials |
+| `max_rp_exceed_frac` | maximum share of time exceeding `rp_limit` |
+| `max_rmse_ss_vx`, `max_rmse_ss_vy`, `max_rmse_ss_wz` | maximum steady-state velocity RMSE |
+| `require_recovery` | require recovery from all pushes (`1` / `true`) |
+
+A trial passes if it does not fall, satisfies `rt_ok`, meets every configured `pass` criterion, and recovers when `require_recovery` is enabled. Non-fatal conditions (speed near limits, high torque saturation, or sim overruns in the warning band) are recorded as warnings rather than failures.
+
+## Outputs and resuming
+
+Each fresh run creates a timestamped directory under `--out` (default `results`): `results/YYYY-MM-DD_HH-MM-SS/` and updates the `results/latest` symlink so successive runs never overwrite each other.
+
+Each run directory contains:
+- `overview.png` : run-level pass/fail matrix, locomotion pass counts, failure modes, and trust/health footer
+- `summary.csv` : one row per `(suite, scenario, controller)` with means, worst values, reference deltas, health flags, and locomotion ranks
+- `trials.csv` : one row per trial (ordered columns, constant parameters moved to `meta/run.json`, single failure/warning `label`)
+- `figures/` : run-level figures (`survival.png`, `envelope_<axis>.png`, and `health.png` when real-time issues occur)
+- `scenarios/<suite>__<scenario>/` :
+  - `compare.png` : multi-controller comparison plot (5-panel locomotion layout or 4-panel stance layout)
+  - `compare_s<seed>.mp4` : side-by-side tiled video of all controllers for that scenario & seed (when video is enabled)
+  - `<controller>__s<seed>.csv.gz` : merged per-trial time-series (ground truth, commands, joints)
+  - `<controller>__s<seed>_events.csv` : push/disturbance event log (omitted when empty)
+- `meta/` : `run.json` (config paths, SHA-256 hashes of configs and binaries, ranking rule, constant params, host/GPU metadata), `config/` (frozen YAML snapshots), `scenes/` (generated simulator YAMLs), `logs/` (process logs), `progress.jsonl` (resume log), `health.csv`, and `trials/*.json`
 
 ## Example controller
 
-`ros2 run newtonian_benchmarks example` is a minimal Python controller for unitree_go2. It holds the stand pose and ignores the base command, so a trial with `vx` above 0 fails the tracking rule. Its parameters are `rate` (Hz, default 100), `kp`, `kd`, and `busy_ms`, which burns wall-clock time in each cycle to test the real-time check. It is the controller of `config/benchmarks.yaml`.
+`ros2 run newtonian_benchmarks example` is a minimal Python stand controller for `unitree_go2` (configurable parameters: `rate`, `kp`, `kd`, `busy_ms`, `joint_command`, `base_command`, `joint_states`, defaulting to `/unitree_go2/*`).
 
-To test another controller, add an entry to `controllers`. This one is the Rust MPPI controller, which reads the paths of its binary and its config from the environment :
+To benchmark an external controller stack with auxiliary estimator nodes, add an entry under `controllers:` in your own config file:
 
 ```yaml
 controllers:
-  - name: mppi_rs
-    command: {topic: /go2/base_command}
-    launch: {cmd: ["${MPPI_BIN}", "--ros-args", "--params-file", "${MPPI_CFG}", "-p", "use_sim_time:=true", "-r", "__node:=quadruped_mppi"]}
+  - name: my_controller
+    command: {topic: base_command}
     rate_hz: 500
-    startup_timeout: 90
+    reset: none
+    reset_services: ["odometry/reset"]
+    nodes:
+      - name: odometry
+        cmd: ["ros2", "run", "my_odometry", "odometry", "--ros-args", "--params-file", "${ODOM_CFG}", "-p", "use_sim_time:=true"]
+    launch:
+      cmd: ["ros2", "run", "my_controller", "controller", "--ros-args", "--params-file", "${CTL_CFG}", "-p", "use_sim_time:=true"]
+    startup_timeout: 60
 ```
-
-Then `--only-controller` selects one of them, and `bench` with no selection runs all of them and writes `compare.md`.

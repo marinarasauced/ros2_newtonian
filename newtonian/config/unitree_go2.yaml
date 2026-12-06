@@ -1,4 +1,4 @@
-newtonian:
+/**/newtonian:
 
   ros__parameters:
 
@@ -44,13 +44,76 @@ newtonian:
           "*_calf_joint": -1.8
 
     sensors:                            # name of sensor (also the default topic); rate in Hz
-      imu: {type: "imu", site: "imu", rate: 100.0, topic: "/go2/sensors/imu"}
-      odom: {type: "odometry", child_frame_id: "base_link", rate: 250.0, topic: "/go2/sensors/odometry"}
-      joint_states: {type: "jointstate", joints: ["FR_*", "FL_*", "RR_*", "RL_*"], rate: 250.0, topic: "/go2/sensors/jointstate"}
-      feet: {type: "contact_scalar", shapes: ["FR", "FL", "RR", "RL"], rate: 100.0, topic: "/go2/sensors/contacts"}
-      depth: {type: "camera_depth", body: "base", offset: [0.30, 0.0, 0.05, 0.0, 0.52, 0.0], width: 848, height: 480, fov: 0.995, rate: 10.0, max_distance: 3.0, qos: "default", qos_depth: 2, topic: "/go2/sensors/depth"}
+          imu: {
+            type: "imu",
+            site: "imu",
+            rate: 100.0,
+            topic: "imu"
+          }
+          odom: {
+            type: "odometry",
+            child_frame_id: "base_link",
+            rate: 250.0,
+            topic: "odometry"
+          }
+          joint_states: {
+            type: "jointstate",
+            joints: ["FR_*", "FL_*", "RR_*", "RL_*"],
+            rate: 250.0,
+            topic: "joint_states"
+          }
+          feet: {
+            type: "contact_scalar",
+            shapes: ["FR", "FL", "RR", "RL"],
+            rate: 100.0,
+            topic: "contacts"
+          }
+          lidar: {
+            type: "lidar_3d",
+            body: "base",
+            offset: [0.28945, 0.0, -0.10, 0.0, 2.8782, 0.0],
+            rate: 10.0,
+            points_per_second: 21600.0,
+            range_min: 0.05,
+            range_max: 30.0,
+            noise_std: 0.02,
+            latency: 0.02,
+            topic: "lidar/cloud"
+          }
+          # depth: {
+          #   type: "camera_depth",
+          #   body: "base",
+          #   offset: [0.35, 0.0, 0.05, 0.0, 0.52, 0.0],
+          #   width: 848,
+          #   height: 480,
+          #   fov: 0.995,
+          #   rate: 10.0,
+          #   max_distance: 3.0,
+          #   noise_std: 0.001,
+          #   noise_quadratic: 0.0036,
+          #   dropout: 0.02,
+          #   latency: 0.03,
+          #   qos: "default",
+          #   qos_depth: 2,
+          #   topic: "depth"
+          # }
 
     inputs:
       joint_targets:
         type: "jointcommand"
-        topic: "/go2/control"
+        topic: "joint_command"
+
+
+/**/newtonian_viz:
+
+  ros__parameters:
+
+    rate: 40.0                          # Hz
+    line_width: 2.0                     # px
+    timeout: 2.0                        # s
+    marker_topics: ["terrain/markers"]
+    colorbar: true
+    colorbar_topic: "terrain/markers"
+    colorbar_min: -0.2                  # m (blue) ; fallback if colorbar_topic omits metadata
+    colorbar_max: 0.3                   # m (red) ; fallback if colorbar_topic omits metadata
+    colorbar_label: "Rel. height (m)"

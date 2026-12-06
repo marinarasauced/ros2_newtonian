@@ -46,7 +46,7 @@ def _qos(item) -> QoSProfile:
     raise ValueError(f"'{item.name}' must be 'default' or 'sensor_data'")
 
 
-class NewtonianNode(Node):
+class NewtonianSimulatorNode(Node):
     """
     ROS 2 node that steps the simulator, publishes the sensors, and subscribes to the inputs.
     """
@@ -387,7 +387,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = None
     try:
-        node = NewtonianNode()
+        node = NewtonianSimulatorNode()
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass

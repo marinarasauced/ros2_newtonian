@@ -43,22 +43,22 @@ class EnvironmentTrack(Environment):
         height = p.get_float(key="wall_height", default=0.3, above=0.0)
 
         rectangles = []
-        rows, cols = occupied.shape
+        rows, columns = occupied.shape
         for row in range(rows):
-            col = 0
-            while col < cols:
-                if not occupied[row, col]:
-                    col += 1
+            column = 0
+            while column < columns:
+                if not occupied[row, column]:
+                    column += 1
                     continue
-                col_end = col
-                while col_end < cols and occupied[row, col_end]:
-                    col_end += 1
+                column_end = column
+                while column_end < columns and occupied[row, column_end]:
+                    column_end += 1
                 row_end = row + 1
-                while row_end < rows and occupied[row_end, col:col_end].all():
+                while row_end < rows and occupied[row_end, column:column_end].all():
                     row_end += 1
-                occupied[row:row_end, col:col_end] = False
-                rectangles.append((row, col, row_end, col_end))
-                col = col_end
+                occupied[row:row_end, column:column_end] = False
+                rectangles.append((row, column, row_end, column_end))
+                column = column_end
 
         for r0, c0, r1, c1 in rectangles:
             mx = (c0 + c1) / 2.0 * res
