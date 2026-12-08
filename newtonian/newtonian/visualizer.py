@@ -67,7 +67,7 @@ class NewtonianVisualizerNode(Node):
         self.declare_parameter("device", "")
         self.declare_parameter("rate", 40.0)
         self.declare_parameter("line_width", 2.0)
-        self.declare_parameter("timeout", 2.0)
+        self.declare_parameter("timeout", 10.0)
         self.declare_parameter("odom", "")
         self.declare_parameter("joint_states", "")
         self.declare_parameter("marker_topics", ["terrain/markers"])
